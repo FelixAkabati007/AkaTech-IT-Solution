@@ -33,12 +33,22 @@ export const AdminSettings = () => {
       setSettings(loadedSettings);
     }
 
-    // Fetch Bank Details
+    // Fetch Bank Details and general settings
     fetch("/api/settings", { credentials: "include" })
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && Object.keys(data).length > 0) {
-          setBankDetails((prev) => ({ ...prev, ...data }));
+          const { generalSettings, ...rest } = data;
+          if (generalSettings && typeof generalSettings === "object") {
+            setSettings((prev) => ({ ...prev, ...generalSettings }));
+            localDataService.saveSettings({
+              ...localDataService.getSettings(),
+              ...generalSettings,
+            });
+          }
+          if (rest && Object.keys(rest).length > 0) {
+            setBankDetails((prev) => ({ ...prev, ...rest }));
+          }
         }
       })
       .catch((err) => console.error("Failed to load settings:", err));
@@ -77,14 +87,14 @@ export const AdminSettings = () => {
       // Save local settings
       localDataService.saveSettings(settings);
 
-      // Save bank details to backend
+      // Save settings and bank details to backend
       const res = await fetch("/api/admin/settings", {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
         },
         credentials: "include",
-        body: JSON.stringify({ bankDetails }),
+        body: JSON.stringify({ bankDetails, generalSettings: settings }),
       });
 
       if (!res.ok) {

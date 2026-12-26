@@ -10,10 +10,12 @@ const mockLocalStorage = {
   removeItem: (key) => store.delete(key),
   clear: () => store.clear(),
 };
-Object.defineProperty(window, "localStorage", {
-  value: mockLocalStorage,
-  writable: true,
-});
+if (typeof window !== "undefined") {
+  Object.defineProperty(window, "localStorage", {
+    value: mockLocalStorage,
+    writable: true,
+  });
+}
 
 vi.mock("@components/ui/SyncStatusProvider", () => {
   return {

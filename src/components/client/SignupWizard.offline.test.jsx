@@ -11,6 +11,12 @@ describe("SignupWizard offline handling", () => {
       value: false,
       configurable: true,
     });
+    global.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve([]),
+      })
+    );
   });
 
   it("disables Google login when offline and shows notice", () => {

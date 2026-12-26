@@ -1,0 +1,734 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
+import { createRequire } from "module";
+
+const require = createRequire(import.meta.url);
+const jwt = require("jsonwebtoken");
+
+process.env.JWT_SECRET =
+  process.env.JWT_SECRET || "test-jwt-secret-key-at-least-32-chars";
+process.env.DATA_ENCRYPTION_KEY =
+  process.env.DATA_ENCRYPTION_KEY ||
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+process.env.NODE_ENV = "test";
+
+const INV_1_UUID = "11111111-1111-4111-8111-111111111111";
+const INV_2_UUID = "22222222-2222-4222-8222-222222222222";
+
+// Stateful in-memory DAL store backing mocked ./dal.cjs
+const store = {
+  users: [],
+  projects: [],
+  invoices: [],
+  tickets: [],
+  subscriptions: [],
+  messages: [],
+  notifications: [],
+  auditLogs: [],
+  settings: {},
+  signups: [],
+};
+
+function resetStore() {
+  store.users = [
+    {
+      id: "user-client-1",
+      name: "Client One",
+      email: "client1@example.com",
+      role: "client",
+      phone: "0240000001",
+      company: "Client One Ltd",
+      passwordHash: "hashed",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    {
+      id: "user-client-2",
+      name: "Client Two",
+      email: "client2@example.com",
+      role: "client",
+      phone: "0240000002",
+      company: "Client Two Ltd",
+      passwordHash: "hashed",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    {
+      id: "user-finance-1",
+      name: "Finance Officer",
+      email: "finance@akatech.com",
+      role: "finance",
+      passwordHash: "hashed",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    {
+      id: "user-pm-1",
+      name: "Project Manager",
+      email: "pm@akatech.com",
+      role: "project_manager",
+      passwordHash: "hashed",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    {
+      id: "user-admin-1",
+      name: "Admin User",
+      email: "admin@akatech.com",
+      role: "admin",
+      passwordHash: "hashed",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    {
+      id: "user-super-1",
+      name: "Super Admin",
+      email: "super@akatech.com",
+      role: "super_admin",
+      passwordHash: "hashed",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+  ];
+  store.projects = [
+    {
+      id: "proj-1",
+      userId: "user-client-1",
+      name: "Client One Portal",
+      plan: "Business Pro",
+      status: "in-progress",
+      notes: "Initial project scope",
+      createdAt: new Date("2026-01-05T00:00:00Z"),
+    },
+  ];
+  store.invoices = [
+    {
+      id: INV_1_UUID,
+      referenceNumber: "INV-1001",
+      userId: "user-client-1",
+      projectId: "proj-1",
+      amount: "1500.00",
+      status: "sent",
+      description: "Phase 1 milestone",
+      dueDate: new Date("2026-02-01T00:00:00Z"),
+      createdAt: new Date("2026-01-10T00:00:00Z"),
+    },
+    {
+      id: INV_2_UUID,
+      referenceNumber: "INV-1002",
+      userId: "user-client-1",
+      projectId: "proj-1",
+      amount: "500.00",
+      status: "paid",
+      description: "Initial deposit",
+      dueDate: new Date("2026-01-15T00:00:00Z"),
+      createdAt: new Date("2026-01-05T00:00:00Z"),
+    },
+  ];
+  store.tickets = [
+    {
+      id: "ticket-1",
+      userId: "user-client-1",
+      userEmail: "client1@example.com",
+      userName: "Client One",
+      subject: "Need SSL update",
+      priority: "High",
+      status: "open",
+      message: "Please renew SSL",
+      responses: [],
+      createdAt: new Date("2026-01-10T00:00:00Z"),
+    },
+  ];
+  store.subscriptions = [
+    {
+      id: "sub-1",
+      userId: "user-client-1",
+      userEmail: "client1@example.com",
+      userName: "Client One",
+      plan: "Business Pro",
+      status: "pending",
+      amount: "3500",
+      createdAt: new Date("2026-01-12T00:00:00Z"),
+    },
+    {
+      id: "sub-2",
+      userId: "user-client-2",
+      userEmail: "client2@example.com",
+      userName: "Client Two",
+      plan: "Essential Growth",
+      status: "active",
+      amount: "2000",
+      createdAt: new Date("2026-01-12T00:00:00Z"),
+    },
+  ];
+  store.messages = [];
+  store.notifications = [];
+  store.auditLogs = [
+    {
+      id: "log-1",
+      action: "SYSTEM_INIT",
+      performedBy: "admin@akatech.com",
+      details: { ok: true },
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    },
+  ];
+  store.settings = {
+    bankName: "GCB Bank",
+    accountName: "AkaTech IT Solution",
+  };
+  store.signups = [];
+}
+
+let server;
+let baseUrl;
+
+function signRoleToken(roleKey) {
+  const userMap = {
+    client: store.users[0],
+    client2: store.users[1],
+    finance: store.users[2],
+    project_manager: store.users[3],
+    admin: store.users[4],
+    super_admin: store.users[5],
+  };
+  const user = userMap[roleKey];
+  return jwt.sign(
+    {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: "1h" }
+  );
+}
+
+async function api(path, { method = "GET", role, token, body, headers = {} } = {}) {
+  const reqHeaders = { ...headers };
+  if (body !== undefined && !reqHeaders["Content-Type"]) {
+    reqHeaders["Content-Type"] = "application/json";
+  }
+  const authToken = token || (role ? signRoleToken(role) : null);
+  if (authToken) {
+    reqHeaders.Cookie = `auth_token=${authToken}`;
+    reqHeaders.Authorization = `Bearer ${authToken}`;
+  }
+
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: reqHeaders,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const contentType = res.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
+    ? await res.json().catch(() => null)
+    : await res.text().catch(() => "");
+
+  return { status: res.status, ok: res.ok, data, headers: res.headers };
+}
+
+beforeAll(async () => {
+  resetStore();
+
+  const dalPath = require.resolve("./dal.cjs");
+  const realDal = require(dalPath);
+
+  const mockDal = {};
+  for (const key of Object.keys(realDal)) {
+    mockDal[key] = vi.fn(async () => []);
+  }
+
+  Object.assign(mockDal, {
+    getAllUsers: vi.fn(async () => [...store.users]),
+    getClients: vi.fn(async () =>
+      store.users.filter((u) => String(u.role).toLowerCase() === "client")
+    ),
+    getUserById: vi.fn(async (id) => store.users.find((u) => u.id === id) || null),
+    getUserByEmail: vi.fn(
+      async (email) =>
+        store.users.find(
+          (u) => u.email.toLowerCase() === String(email).toLowerCase()
+        ) || null
+    ),
+    createUser: vi.fn(async (data) => {
+      const created = { id: data.id || `user-${Date.now()}`, ...data };
+      store.users.push(created);
+      return created;
+    }),
+    updateUser: vi.fn(async (id, patch) => {
+      const idx = store.users.findIndex((u) => u.id === id);
+      if (idx === -1) return null;
+      store.users[idx] = { ...store.users[idx], ...patch };
+      return store.users[idx];
+    }),
+    deleteUser: vi.fn(async (id) => {
+      const idx = store.users.findIndex((u) => u.id === id);
+      if (idx === -1) return false;
+      store.users.splice(idx, 1);
+      return true;
+    }),
+
+    getAllProjects: vi.fn(async () => [...store.projects]),
+    getProjectsByUserId: vi.fn(async (userId) =>
+      store.projects.filter((p) => p.userId === userId)
+    ),
+    getProjectsForUser: vi.fn(async ({ userId }) =>
+      store.projects.filter((p) => p.userId === userId)
+    ),
+    getProjectById: vi.fn(
+      async (id) => store.projects.find((p) => p.id === id) || null
+    ),
+    createProject: vi.fn(async (data) => {
+      const created = { id: data.id || `proj-${Date.now()}`, ...data };
+      store.projects.push(created);
+      return created;
+    }),
+    updateProject: vi.fn(async (id, patch) => {
+      const idx = store.projects.findIndex((p) => p.id === id);
+      if (idx === -1) return null;
+      store.projects[idx] = { ...store.projects[idx], ...patch };
+      return store.projects[idx];
+    }),
+    deleteProject: vi.fn(async (id) => {
+      const idx = store.projects.findIndex((p) => p.id === id);
+      if (idx === -1) return false;
+      store.projects.splice(idx, 1);
+      return true;
+    }),
+
+    getAllInvoices: vi.fn(async () => [...store.invoices]),
+    getInvoices: vi.fn(async () => [...store.invoices]),
+    getInvoicesByUserId: vi.fn(async (userId) =>
+      store.invoices.filter((i) => i.userId === userId)
+    ),
+    getInvoiceById: vi.fn(
+      async (id) =>
+        store.invoices.find((i) => i.id === id || i.referenceNumber === id) ||
+        null
+    ),
+    getInvoiceByReference: vi.fn(
+      async (ref) =>
+        store.invoices.find((i) => i.referenceNumber === ref || i.id === ref) ||
+        null
+    ),
+    createInvoice: vi.fn(async (data) => {
+      const created = {
+        id: data.id || `33333333-3333-4333-8333-${String(Date.now()).slice(-12)}`,
+        referenceNumber: data.referenceNumber || `INV-${Date.now()}`,
+        createdAt: new Date(),
+        ...data,
+      };
+      store.invoices.push(created);
+      return created;
+    }),
+    updateInvoice: vi.fn(async (id, patch) => {
+      const idx = store.invoices.findIndex(
+        (i) => i.id === id || i.referenceNumber === id
+      );
+      if (idx === -1) return null;
+      store.invoices[idx] = { ...store.invoices[idx], ...patch };
+      return store.invoices[idx];
+    }),
+    deleteInvoice: vi.fn(async (id) => {
+      const idx = store.invoices.findIndex(
+        (i) => i.id === id || i.referenceNumber === id
+      );
+      if (idx === -1) return false;
+      store.invoices.splice(idx, 1);
+      return true;
+    }),
+
+    getAllTickets: vi.fn(async () => [...store.tickets]),
+    getTicketsByEmail: vi.fn(async (email) =>
+      store.tickets.filter(
+        (t) => t.userEmail.toLowerCase() === String(email).toLowerCase()
+      )
+    ),
+    getTicketsForUser: vi.fn(async ({ userId, email }) =>
+      store.tickets.filter(
+        (t) =>
+          t.userId === userId ||
+          (email && t.userEmail.toLowerCase() === String(email).toLowerCase())
+      )
+    ),
+    getTicketById: vi.fn(
+      async (id) => store.tickets.find((t) => t.id === id) || null
+    ),
+    createTicket: vi.fn(async (data) => {
+      const created = {
+        id: data.id || `ticket-${Date.now()}`,
+        createdAt: new Date(),
+        responses: [],
+        ...data,
+      };
+      store.tickets.push(created);
+      return created;
+    }),
+    updateTicket: vi.fn(async (id, patch) => {
+      const idx = store.tickets.findIndex((t) => t.id === id);
+      if (idx === -1) return null;
+      store.tickets[idx] = { ...store.tickets[idx], ...patch };
+      return store.tickets[idx];
+    }),
+
+    getAllSubscriptions: vi.fn(async () => [...store.subscriptions]),
+    getSubscriptions: vi.fn(async () => [...store.subscriptions]),
+    getSubscriptionsByUserId: vi.fn(async (userId, email) =>
+      store.subscriptions.filter(
+        (s) =>
+          s.userId === userId ||
+          (email &&
+            s.userEmail &&
+            s.userEmail.toLowerCase() === String(email).toLowerCase())
+      )
+    ),
+    getSubscriptionsForUser: vi.fn(async ({ userId, email }) =>
+      store.subscriptions.filter(
+        (s) =>
+          s.userId === userId ||
+          (email &&
+            s.userEmail &&
+            s.userEmail.toLowerCase() === String(email).toLowerCase())
+      )
+    ),
+    getSubscriptionById: vi.fn(
+      async (id) => store.subscriptions.find((s) => s.id === id) || null
+    ),
+    updateSubscription: vi.fn(async (id, patch) => {
+      const idx = store.subscriptions.findIndex((s) => s.id === id);
+      if (idx === -1) return null;
+      store.subscriptions[idx] = { ...store.subscriptions[idx], ...patch };
+      return store.subscriptions[idx];
+    }),
+    deleteSubscription: vi.fn(async (id) => {
+      const idx = store.subscriptions.findIndex((s) => s.id === id);
+      if (idx === -1) return false;
+      store.subscriptions.splice(idx, 1);
+      return true;
+    }),
+
+    getAllMessages: vi.fn(async () => [...store.messages]),
+    getNotificationsByUserId: vi.fn(async () => [...store.notifications]),
+    createNotification: vi.fn(async (data) => {
+      const n = { id: `notif-${Date.now()}`, createdAt: new Date(), ...data };
+      store.notifications.push(n);
+      return n;
+    }),
+    getAllAuditLogs: vi.fn(async () => [...store.auditLogs]),
+    getAuditLogs: vi.fn(async () => [...store.auditLogs]),
+    createAuditLog: vi.fn(async (data) => {
+      const log = { id: `log-${Date.now()}`, createdAt: new Date(), ...data };
+      store.auditLogs.push(log);
+      return log;
+    }),
+    getSettings: vi.fn(async () => ({ ...store.settings })),
+    updateSettings: vi.fn(async (patch) => {
+      store.settings = { ...store.settings, ...patch };
+      return store.settings;
+    }),
+    getDashboardStats: vi.fn(async () => ({
+      totalUsers: store.users.length,
+      activeProjects: store.projects.length,
+      totalRevenue: 500,
+      outstandingRevenue: 1500,
+      pendingTickets: 1,
+    })),
+    upsertSignupProgress: vi.fn(async (email, data, status = "draft") => {
+      const record = {
+        email,
+        data,
+        status,
+        updatedAt: new Date(),
+      };
+      const idx = store.signups.findIndex(
+        (s) => s.email.toLowerCase() === String(email).toLowerCase()
+      );
+      if (idx >= 0) {
+        store.signups[idx] = record;
+      } else {
+        store.signups.push(record);
+      }
+      return record;
+    }),
+    getSignupProgress: vi.fn(
+      async (email) =>
+        store.signups.find(
+          (s) => s.email.toLowerCase() === String(email).toLowerCase()
+        ) || null
+    ),
+    getSignupByEmail: vi.fn(
+      async (email) =>
+        store.signups.find(
+          (s) => s.email.toLowerCase() === String(email).toLowerCase()
+        ) || null
+    ),
+  });
+
+  require.cache[dalPath].exports = mockDal;
+
+  const emailPath = require.resolve("./emailService.cjs");
+  require(emailPath);
+  require.cache[emailPath].exports = {
+    sendEmail: vi.fn(async () => ({ success: true })),
+    sendLoginNotification: vi.fn(async () => ({ success: true })),
+    sendInvoiceEmail: vi.fn(async () => ({ success: true })),
+    sendWelcomeEmail: vi.fn(async () => ({ success: true })),
+    sendAdminNotification: vi.fn(async () => ({ success: true })),
+  };
+
+  const app = require("./server.cjs");
+  await new Promise((resolve) => {
+    server = app.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+afterAll(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+beforeEach(() => {
+  resetStore();
+});
+
+describe("Cross-Role RBAC & Workflow API", () => {
+  describe("Staff & Admin access matrix", () => {
+    it("blocks guests (401) and clients (403) from staff endpoints", async () => {
+      const guestClients = await api("/api/admin/clients");
+      expect(guestClients.status).toBe(401);
+
+      const clientClients = await api("/api/admin/clients", { role: "client" });
+      expect(clientClients.status).toBe(403);
+
+      const clientStats = await api("/api/admin/stats", { role: "client" });
+      expect(clientStats.status).toBe(403);
+    });
+
+    it("allows finance, project_manager, admin, and super_admin to read /api/admin/clients and /api/admin/stats", async () => {
+      for (const role of ["finance", "project_manager", "admin", "super_admin"]) {
+        const res = await api("/api/admin/clients", { role });
+        expect(res.status).toBe(200);
+        expect(Array.isArray(res.data)).toBe(true);
+
+        const statsRes = await api("/api/admin/stats", { role });
+        expect(statsRes.status).toBe(200);
+      }
+    });
+
+    it("restricts audit logs and user management strictly to admin/super_admin", async () => {
+      for (const role of ["client", "finance", "project_manager"]) {
+        const logs = await api("/api/admin/audit-logs", { role });
+        expect(logs.status).toBe(403);
+
+        const legacyLogs = await api("/api/audit-logs", { role });
+        expect(legacyLogs.status).toBe(403);
+
+        const editUser = await api("/api/users/user-client-1", {
+          method: "PUT",
+          role,
+          body: { name: "Tampered" },
+        });
+        expect(editUser.status).toBe(403);
+
+        const delUser = await api("/api/users/user-client-1", {
+          method: "DELETE",
+          role,
+        });
+        expect(delUser.status).toBe(403);
+      }
+
+      const adminLogs = await api("/api/admin/audit-logs", { role: "admin" });
+      expect(adminLogs.status).toBe(200);
+
+      const updateRes = await api("/api/users/user-client-1", {
+        method: "PUT",
+        role: "admin",
+        body: { name: "Updated Client Name", role: "client" },
+      });
+      expect(updateRes.status).toBe(200);
+      expect(updateRes.data.user.name).toBe("Updated Client Name");
+
+      const selfDelete = await api("/api/users/user-admin-1", {
+        method: "DELETE",
+        role: "admin",
+      });
+      expect(selfDelete.status).toBe(400);
+
+      const deleteClient = await api("/api/users/user-client-2", {
+        method: "DELETE",
+        role: "super_admin",
+      });
+      expect(deleteClient.status).toBe(200);
+    });
+  });
+
+  describe("Project & Ticket RBAC", () => {
+    it("allows project_manager and admin on project/ticket routes while blocking finance and client", async () => {
+      for (const blockedRole of ["client", "finance"]) {
+        expect(
+          (await api("/api/admin/projects", { role: blockedRole })).status
+        ).toBe(403);
+        expect(
+          (await api("/api/projects", { role: blockedRole })).status
+        ).toBe(403);
+        expect(
+          (await api("/api/tickets", { role: blockedRole })).status
+        ).toBe(403);
+      }
+
+      for (const allowedRole of ["project_manager", "admin", "super_admin"]) {
+        expect(
+          (await api("/api/admin/projects", { role: allowedRole })).status
+        ).toBe(200);
+        expect(
+          (await api("/api/tickets", { role: allowedRole })).status
+        ).toBe(200);
+      }
+    });
+
+    it("requires authentication on POST /api/tickets and lets clients submit tickets", async () => {
+      const guestTicket = await api("/api/tickets", {
+        method: "POST",
+        body: { subject: "Anon", message: "Help" },
+      });
+      expect(guestTicket.status).toBe(401);
+
+      const clientTicket = await api("/api/tickets", {
+        method: "POST",
+        role: "client",
+        body: {
+          subject: "Portal slow",
+          priority: "High",
+          message: "Dashboard takes 10s",
+        },
+      });
+      expect([200, 201]).toContain(clientTicket.status);
+    });
+  });
+
+  describe("Finance & Subscription workflows", () => {
+    it("allows finance and admin on billing/subscription endpoints while blocking project_manager and client", async () => {
+      for (const blockedRole of ["client", "project_manager"]) {
+        expect(
+          (await api("/api/subscriptions", { role: blockedRole })).status
+        ).toBe(403);
+        expect(
+          (await api("/api/admin/invoices", { role: blockedRole })).status
+        ).toBe(403);
+        expect(
+          (await api("/api/subscriptions/export", { role: blockedRole })).status
+        ).toBe(403);
+      }
+
+      for (const allowedRole of ["finance", "admin", "super_admin"]) {
+        expect(
+          (await api("/api/subscriptions", { role: allowedRole })).status
+        ).toBe(200);
+        expect(
+          (await api("/api/admin/invoices", { role: allowedRole })).status
+        ).toBe(200);
+      }
+    });
+
+    it("scopes GET /api/client/subscriptions strictly to the logged-in client", async () => {
+      const res = await api("/api/client/subscriptions", { role: "client" });
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.data)).toBe(true);
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0].userId).toBe("user-client-1");
+    });
+
+    it("allows finance to approve a pending subscription and generate an invoice", async () => {
+      const approveRes = await api("/api/subscriptions/sub-1/action", {
+        method: "PATCH",
+        role: "finance",
+        body: { action: "approve" },
+      });
+      expect(approveRes.status).toBe(200);
+      expect(store.subscriptions.find((s) => s.id === "sub-1")?.status).toBe(
+        "active"
+      );
+
+      const genRes = await api("/api/invoices/generate", {
+        method: "POST",
+        role: "finance",
+        body: {
+          userId: "user-client-1",
+          projectId: "proj-1",
+          items: [{ description: "Milestone 2", quantity: 1, price: 2200 }],
+          amount: 2200,
+          dueDate: "2026-03-01",
+          description: "Milestone 2",
+        },
+      });
+      expect([200, 201]).toContain(genRes.status);
+    });
+  });
+
+  describe("Client profile, invoice payment & signup protection", () => {
+    it("allows client to update own profile via PATCH /api/auth/profile", async () => {
+      const res = await api("/api/auth/profile", {
+        method: "PATCH",
+        role: "client",
+        body: { name: "Client One Updated", phone: "0249999999" },
+      });
+      expect(res.status).toBe(200);
+      expect(res.data.user.name).toBe("Client One Updated");
+      expect(res.data.user.passwordHash).toBeUndefined();
+    });
+
+    it("enforces invoice ownership and prevents double payment on POST /api/client/invoices/:id/pay", async () => {
+      const forbidden = await api(`/api/client/invoices/${INV_1_UUID}/pay`, {
+        method: "POST",
+        role: "client2",
+        body: { method: "momo", reference: "REF-OTHER" },
+      });
+      expect(forbidden.status).toBe(403);
+
+      const invalidMethod = await api(`/api/client/invoices/${INV_1_UUID}/pay`, {
+        method: "POST",
+        role: "client",
+        body: { method: "crypto", reference: "REF-BAD" },
+      });
+      expect(invalidMethod.status).toBe(400);
+
+      const payRes = await api("/api/client/invoices/INV-1001/pay", {
+        method: "POST",
+        role: "client",
+        body: { method: "momo", reference: "REF-OK-1" },
+      });
+      expect(payRes.status).toBe(200);
+
+      const doublePay = await api(`/api/client/invoices/${INV_1_UUID}/pay`, {
+        method: "POST",
+        role: "client",
+        body: { method: "momo", reference: "REF-OK-2" },
+      });
+      expect(doublePay.status).toBe(400);
+    });
+
+    it("enforces signed signup token on signup progress/completion routes", async () => {
+      const unauthGet = await api("/api/signup/progress?email=new@example.com");
+      expect(unauthGet.status).toBe(401);
+
+      const unauthPost = await api("/api/signup/progress", {
+        method: "POST",
+        body: { email: "new@example.com", data: { step: 2 } },
+      });
+      expect(unauthPost.status).toBe(401);
+
+      const signupToken = jwt.sign(
+        { email: "new@example.com", verified: true, purpose: "signup" },
+        process.env.JWT_SECRET,
+        { expiresIn: "15m" }
+      );
+      const authPost = await api("/api/signup/progress", {
+        method: "POST",
+        headers: { "x-signup-token": signupToken },
+        body: { email: "new@example.com", data: { step: 2 } },
+      });
+      expect([200, 201]).toContain(authPost.status);
+    });
+  });
+});

@@ -12,6 +12,7 @@ const {
   systemSettings,
 } = require("./db/schema.cjs");
 const { eq, desc, and, or, notInArray, sql } = require("drizzle-orm");
+const { isStaffRole } = require("./security.cjs");
 
 // Dashboard Stats
 const getDashboardStats = async () => {
@@ -25,19 +26,23 @@ const getDashboardStats = async () => {
       .then((res) => parseInt(res[0].count));
     console.log("Users count fetched:", usersCount);
 
-    // 2. Active Projects (not completed or rejected)
+    // 2. Active Projects (not completed or rejected, case-insensitive)
     const activeProjectsCount = await db
       .select({ count: sql`count(*)` })
       .from(projects)
-      .where(notInArray(projects.status, ["completed", "rejected"]))
+      .where(
+        sql`LOWER(COALESCE(${projects.status}, '')) NOT IN ('completed', 'rejected')`
+      )
       .then((res) => parseInt(res[0].count));
     console.log("Active projects fetched:", activeProjectsCount);
 
-    // 3. Pending Tickets (not resolved or closed)
+    // 3. Pending Tickets (not resolved or closed, case-insensitive)
     const pendingTicketsCount = await db
       .select({ count: sql`count(*)` })
       .from(tickets)
-      .where(notInArray(tickets.status, ["resolved", "closed"]))
+      .where(
+        sql`LOWER(COALESCE(${tickets.status}, '')) NOT IN ('resolved', 'closed')`
+      )
       .then((res) => parseInt(res[0].count));
     console.log("Pending tickets fetched:", pendingTicketsCount);
 
@@ -45,7 +50,7 @@ const getDashboardStats = async () => {
     const paidInvoices = await db
       .select()
       .from(invoices)
-      .where(or(eq(invoices.status, "paid"), eq(invoices.status, "Paid")));
+      .where(sql`LOWER(COALESCE(${invoices.status}, '')) = 'paid'`);
 
     const totalRevenue = paidInvoices.reduce((acc, inv) => {
       // Remove non-numeric chars except dot
@@ -59,7 +64,7 @@ const getDashboardStats = async () => {
       .select()
       .from(invoices)
       .where(
-        notInArray(invoices.status, ["paid", "Paid", "cancelled", "Cancelled"])
+        sql`LOWER(COALESCE(${invoices.status}, '')) NOT IN ('paid', 'cancelled')`
       );
 
     const outstandingRevenue = outstandingInvoices.reduce((acc, inv) => {
@@ -171,7 +176,7 @@ const getNotificationsByUserId = async (userId, role) => {
     eq(notifications.userId, userId),
     eq(notifications.target, "all"),
   ];
-  if (role === "admin") {
+  if (isStaffRole(role)) {
     conditions.push(eq(notifications.target, "admin"));
   }
 
@@ -267,10 +272,23 @@ module.exports = {
       .returning();
     return result[0];
   },
+  deleteUser: async (id) => {
+    if (!db) return null;
+    const result = await db
+      .delete(users)
+      .where(eq(users.id, id))
+      .returning();
+    return result[0] || null;
+  },
   getAllUsers,
   getClients,
   createProject,
   getAllProjects,
+  getProjectById: async (id) => {
+    if (!db) return null;
+    const result = await db.select().from(projects).where(eq(projects.id, id));
+    return result[0];
+  },
   getProjectsByEmail,
   getProjectsForUser,
   updateProject: async (id, data) => {

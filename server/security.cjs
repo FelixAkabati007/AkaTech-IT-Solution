@@ -148,6 +148,25 @@ const clearAuthCookie = (res) => {
   });
 };
 
+const ADMIN_ROLES = new Set(["admin", "super_admin"]);
+const STAFF_ROLES = new Set([
+  "admin",
+  "super_admin",
+  "project_manager",
+  "finance",
+]);
+const PROJECT_MANAGER_ROLES = new Set([
+  "admin",
+  "super_admin",
+  "project_manager",
+]);
+const FINANCE_ROLES = new Set(["admin", "super_admin", "finance"]);
+
+const isAdminRole = (role) => ADMIN_ROLES.has(role);
+const isStaffRole = (role) => STAFF_ROLES.has(role);
+const isProjectManagerRole = (role) => PROJECT_MANAGER_ROLES.has(role);
+const isFinanceRole = (role) => FINANCE_ROLES.has(role);
+
 const resolveRequestedRole = (requestedRole, isAdminRequest) => {
   if (!isAdminRequest) {
     return "client";
@@ -170,6 +189,14 @@ const resolveRequestedRole = (requestedRole, isAdminRequest) => {
 
 module.exports = {
   ENCRYPTION_PREFIX,
+  ADMIN_ROLES,
+  STAFF_ROLES,
+  PROJECT_MANAGER_ROLES,
+  FINANCE_ROLES,
+  isAdminRole,
+  isStaffRole,
+  isProjectManagerRole,
+  isFinanceRole,
   encrypt,
   decrypt,
   hashPassword,

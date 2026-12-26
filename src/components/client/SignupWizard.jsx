@@ -542,6 +542,7 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
       const res = await fetch(`${API_URL}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
 
@@ -559,7 +560,8 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
 
       if (action === "google") {
         setEmailVerified(true);
-        if (data.signupToken) setSignupToken(data.signupToken);
+        const verifiedSignupToken = data.signupToken || null;
+        if (verifiedSignupToken) setSignupToken(verifiedSignupToken);
         if (data.email) {
           setFormData((prev) => ({ ...prev, email: data.email }));
         }
@@ -574,8 +576,15 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
 
         // Try to fetch existing progress
         try {
+          const targetEmail = data.email || payload.email;
           const progressRes = await fetch(
-            `${API_URL}/signup/progress?email=${data.email || payload.email}`
+            `${API_URL}/signup/progress?email=${encodeURIComponent(targetEmail)}`,
+            {
+              credentials: "include",
+              headers: verifiedSignupToken
+                ? { "x-signup-token": verifiedSignupToken }
+                : {},
+            },
           );
           if (progressRes.ok) {
             const progressData = await progressRes.json();
@@ -619,10 +628,15 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
     try {
       await fetch(`${API_URL}/signup/progress`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(signupToken ? { "x-signup-token": signupToken } : {}),
+        },
+        credentials: "include",
         body: JSON.stringify({
           email: formData.email,
           data: { ...formData, selectedPackage: selectedPackage?.name },
+          signupToken,
         }),
       });
     } catch (e) {
@@ -649,7 +663,10 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
     try {
       const res = await fetch(`${API_URL}/signup/complete`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(signupToken ? { "x-signup-token": signupToken } : {}),
+        },
         credentials: "include",
         body: JSON.stringify({
           email: formData.email,

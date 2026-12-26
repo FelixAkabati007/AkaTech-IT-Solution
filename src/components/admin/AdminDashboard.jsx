@@ -14,18 +14,86 @@ export const AdminDashboard = () => {
     outstandingRevenue: 0,
     pendingTickets: 0,
   });
+  const [recentLogs, setRecentLogs] = useState([]);
+  const [systemHealth, setSystemHealth] = useState({
+    serverLoad: 24,
+    memoryUsage: 58,
+    databaseStorage: 45,
+  });
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const response = await fetch("/api/admin/stats", {
-          credentials: "include",
-        });
+        const [statsRes, logsRes, healthRes] = await Promise.all([
+          fetch("/api/admin/stats", { credentials: "include" }),
+          fetch("/api/admin/audit-logs", { credentials: "include" }).catch(
+            () => null
+          ),
+          fetch("/api/admin/system-health", { credentials: "include" }).catch(
+            () => null
+          ),
+        ]);
 
-        if (!response.ok) throw new Error("Failed to fetch stats");
+        if (!statsRes.ok) throw new Error("Failed to fetch stats");
 
-        const data = await response.json();
+        const data = await statsRes.json();
         setStats(data);
+
+        if (logsRes && logsRes.ok) {
+          const logsData = await logsRes.json();
+          if (Array.isArray(logsData)) {
+            setRecentLogs(logsData.slice(0, 5));
+          }
+        }
+
+        if (healthRes && healthRes.ok) {
+          const healthData = await healthRes.json();
+          if (healthData && typeof healthData === "object") {
+            const serverLoad = Math.min(
+              100,
+              Math.max(
+                0,
+                Number(
+                  healthData.serverLoad ??
+                    healthData.cpuLoad ??
+                    healthData.load ??
+                    24
+                )
+              )
+            );
+            const memoryUsage = Math.min(
+              100,
+              Math.max(
+                0,
+                Number(
+                  healthData.memoryUsage ??
+                    healthData.memory?.percentage ??
+                    healthData.memory ??
+                    58
+                )
+              )
+            );
+            const databaseStorage = Math.min(
+              100,
+              Math.max(
+                0,
+                Number(
+                  healthData.databaseStorage ??
+                    healthData.dbStorage ??
+                    healthData.storage ??
+                    45
+                )
+              )
+            );
+            setSystemHealth({
+              serverLoad: Number.isFinite(serverLoad) ? serverLoad : 24,
+              memoryUsage: Number.isFinite(memoryUsage) ? memoryUsage : 58,
+              databaseStorage: Number.isFinite(databaseStorage)
+                ? databaseStorage
+                : 45,
+            });
+          }
+        }
       } catch (e) {
         console.error("Dashboard fetch failed", e);
         addToast("Failed to load dashboard stats", "error");
@@ -169,19 +237,31 @@ export const AdminDashboard = () => {
             Recent Activity
           </h3>
           <div className="space-y-6">
-            {[1, 2, 3].map((_, i) => (
-              <div key={i} className="flex gap-4">
-                <div className="w-2 h-2 mt-2 rounded-full bg-akatech-gold shrink-0"></div>
-                <div>
-                  <p className="text-sm text-gray-900 dark:text-white font-medium">
-                    New project "E-Commerce Revamp" created
-                  </p>
-                  <p className="text-xs text-gray-500">
-                    2 hours ago • by Admin
-                  </p>
-                </div>
-              </div>
-            ))}
+            {recentLogs.length > 0 ? (
+              recentLogs.map((log) => {
+                const logDate = log.createdAt || log.timestamp;
+                return (
+                  <div key={log.id} className="flex gap-4">
+                    <div className="w-2 h-2 mt-2 rounded-full bg-akatech-gold shrink-0"></div>
+                    <div>
+                      <p className="text-sm text-gray-900 dark:text-white font-medium">
+                        {log.action || "System activity"}
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        {logDate
+                          ? new Date(logDate).toLocaleString()
+                          : "Recently"}{" "}
+                        • by {log.performedBy || "System"}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                No recent activity recorded yet.
+              </p>
+            )}
           </div>
         </Card>
 
@@ -196,10 +276,15 @@ export const AdminDashboard = () => {
                 <span className="text-gray-600 dark:text-gray-400">
                   Server Load
                 </span>
-                <span className="text-green-500 font-bold">24%</span>
+                <span className="text-green-500 font-bold">
+                  {systemHealth.serverLoad}%
+                </span>
               </div>
               <div className="h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
-                <div className="h-full bg-green-500 w-[24%]"></div>
+                <div
+                  className="h-full bg-green-500 transition-all duration-300"
+                  style={{ width: `${systemHealth.serverLoad}%` }}
+                ></div>
               </div>
             </div>
             <div>
@@ -207,10 +292,15 @@ export const AdminDashboard = () => {
                 <span className="text-gray-600 dark:text-gray-400">
                   Memory Usage
                 </span>
-                <span className="text-akatech-gold font-bold">58%</span>
+                <span className="text-akatech-gold font-bold">
+                  {systemHealth.memoryUsage}%
+                </span>
               </div>
               <div className="h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
-                <div className="h-full bg-akatech-gold w-[58%]"></div>
+                <div
+                  className="h-full bg-akatech-gold transition-all duration-300"
+                  style={{ width: `${systemHealth.memoryUsage}%` }}
+                ></div>
               </div>
             </div>
             <div>
@@ -218,10 +308,15 @@ export const AdminDashboard = () => {
                 <span className="text-gray-600 dark:text-gray-400">
                   Database Storage
                 </span>
-                <span className="text-blue-500 font-bold">45%</span>
+                <span className="text-blue-500 font-bold">
+                  {systemHealth.databaseStorage}%
+                </span>
               </div>
               <div className="h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
-                <div className="h-full bg-blue-500 w-[45%]"></div>
+                <div
+                  className="h-full bg-blue-500 transition-all duration-300"
+                  style={{ width: `${systemHealth.databaseStorage}%` }}
+                ></div>
               </div>
             </div>
           </div>

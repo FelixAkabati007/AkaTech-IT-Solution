@@ -84,18 +84,36 @@ export const AdminBilling = () => {
   useEffect(() => {
     fetchInvoices();
     fetchAuditLogs(); // Fetch initial logs
-    setProjects(localDataService.getProjects());
+    const fetchProjectsList = async () => {
+      try {
+        const res = await fetch("/api/admin/projects", {
+          credentials: "include",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setProjects(Array.isArray(data) ? data : []);
+          return;
+        }
+      } catch (e) {
+        console.warn("Failed to fetch admin projects, using local fallback", e);
+      }
+      setProjects(localDataService.getProjects());
+    };
+    fetchProjectsList();
 
     if (socket) {
       const handleNewRequest = (newInv) => {
-        addToast(`New invoice request from ${newInv.user.name}`, "info");
+        const clientName = newInv?.user?.name || newInv?.clientName || "Client";
+        addToast(`New invoice request from ${clientName}`, "info");
         fetchInvoices();
         fetchAuditLogs(); // Update logs
       };
 
       const handlePaid = (inv) => {
+        const clientName = inv?.user?.name || inv?.clientName || "client";
+        const refLabel = inv?.referenceNumber || inv?.id || "";
         addToast(
-          `Invoice ${inv.referenceNumber} paid by ${inv.user.name}`,
+          `Invoice ${refLabel} paid by ${clientName}`,
           "success"
         );
         fetchInvoices();
@@ -228,12 +246,13 @@ export const AdminBilling = () => {
 
   const handleEditClick = (invoice) => {
     setNewInvoice({
-      projectId: invoice.projectId,
-      amount: invoice.amount,
-      dueDate: invoice.rawDueDate,
-      status: invoice.status,
+      projectId: invoice.projectId || "",
+      amount: invoice.amount ?? "",
+      dueDate: invoice.rawDueDate || "",
+      status: invoice.status || "Sent",
+      description: invoice.description || "",
     });
-    setEditingId(invoice.uuid);
+    setEditingId(invoice.uuid || invoice.id);
     setIsEditMode(true);
     setIsModalOpen(true);
   };
@@ -378,13 +397,27 @@ export const AdminBilling = () => {
                 No logs available.
               </p>
             ) : (
-              auditLogs.map((log) => (
+              auditLogs.map((log) => {
+                const logDate = log.createdAt || log.timestamp;
+                let formattedDetails = "";
+                if (typeof log.details === "string") {
+                  try {
+                    formattedDetails = JSON.stringify(JSON.parse(log.details || "{}"));
+                  } catch {
+                    formattedDetails = log.details;
+                  }
+                } else if (log.details && typeof log.details === "object") {
+                  formattedDetails = JSON.stringify(log.details);
+                } else {
+                  formattedDetails = "{}";
+                }
+                return (
                 <div
                   key={log.id}
                   className="text-sm border-b border-gray-100 dark:border-white/5 last:border-0 pb-2"
                 >
                   <span className="font-mono text-xs text-gray-400">
-                    {new Date(log.timestamp).toLocaleString()}
+                    {logDate ? new Date(logDate).toLocaleString() : ""}
                   </span>
                   <span className="mx-2 font-bold text-akatech-gold">
                     {log.action}
@@ -393,10 +426,11 @@ export const AdminBilling = () => {
                     by {log.performedBy || "System"}
                   </span>
                   <div className="text-xs text-gray-500 dark:text-gray-400 pl-4 mt-1">
-                    {JSON.stringify(JSON.parse(log.details || "{}"))}
+                    {formattedDetails}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

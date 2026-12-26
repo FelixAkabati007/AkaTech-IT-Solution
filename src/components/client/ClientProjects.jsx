@@ -26,38 +26,44 @@ export const ClientProjects = ({ user }) => {
       }
 
       const projectData = await res.json();
-      const normalizedProjects = projectData.map((project) => ({
-        id: project.id,
-        title: project.name || project.plan || "Untitled Project",
-        description: project.notes || "No project details available yet.",
-        status: project.status || "pending",
-        currentPhase:
-          project.status === "in-progress"
+      const normalizedProjects = projectData.map((project) => {
+        const rawStatus = (project.status || "pending").toLowerCase();
+        const isInProgress =
+          rawStatus === "in-progress" || rawStatus === "in progress";
+        const isCompleted = rawStatus === "completed";
+
+        return {
+          id: project.id,
+          title: project.name || project.plan || "Untitled Project",
+          description: project.notes || "No project details available yet.",
+          status: project.status || "pending",
+          currentPhase: isInProgress
             ? "Development"
-            : project.status === "completed"
+            : isCompleted
               ? "Completed"
               : "Review",
-        phases: [
-          {
-            name: "Request Received",
-            status: "Completed",
-            date: new Date(
-              project.createdAt || Date.now(),
-            ).toLocaleDateString(),
-          },
-          {
-            name: "Review",
-            status: project.status === "pending" ? "In Progress" : "Completed",
-            date: "-",
-          },
-          {
-            name: "Delivery",
-            status: project.status === "completed" ? "Completed" : "Pending",
-            date: "-",
-          },
-        ],
-        files: project.files || [],
-      }));
+          phases: [
+            {
+              name: "Request Received",
+              status: "Completed",
+              date: new Date(
+                project.createdAt || Date.now(),
+              ).toLocaleDateString(),
+            },
+            {
+              name: "Review",
+              status: rawStatus === "pending" ? "In Progress" : "Completed",
+              date: "-",
+            },
+            {
+              name: "Delivery",
+              status: isCompleted ? "Completed" : "Pending",
+              date: "-",
+            },
+          ],
+          files: project.files || [],
+        };
+      });
       setProjects(normalizedProjects);
     } catch (err) {
       console.error("Failed to fetch projects", err);

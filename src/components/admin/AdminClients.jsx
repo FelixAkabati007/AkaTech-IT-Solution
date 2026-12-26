@@ -62,10 +62,13 @@ export const AdminClients = () => {
   const getClientMetrics = (userId) => {
     const clientInvoices = invoices.filter((inv) => inv.userId === userId);
     const totalSpent = clientInvoices
-      .filter((inv) => inv.status === "Paid")
+      .filter((inv) => String(inv.status || "").toLowerCase() === "paid")
       .reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0);
     const outstanding = clientInvoices
-      .filter((inv) => inv.status !== "Paid" && inv.status !== "Cancelled")
+      .filter((inv) => {
+        const st = String(inv.status || "").toLowerCase();
+        return st !== "paid" && st !== "cancelled";
+      })
       .reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0);
     return { totalSpent, outstanding };
   };
@@ -147,25 +150,50 @@ export const AdminClients = () => {
     }
 
     try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
+      const isEditing = Boolean(newUser.id);
+      const endpoint = isEditing
+        ? `/api/users/${newUser.id}`
+        : "/api/auth/register";
+      const method = isEditing ? "PUT" : "POST";
+      const payload = isEditing
+        ? {
+            name: newUser.name,
+            email: newUser.email,
+            role: newUser.role,
+            phone: newUser.phone,
+            company: newUser.company,
+            ...(newUser.password ? { password: newUser.password } : {}),
+          }
+        : { ...newUser, accountType: "manual" };
+
+      const res = await fetch(endpoint, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...newUser, accountType: "manual" }),
+        credentials: "include",
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
 
       if (res.ok) {
-        addToast("User registered successfully!", "success");
+        addToast(
+          isEditing
+            ? "User updated successfully!"
+            : "User registered successfully!",
+          "success"
+        );
         fetchUsers();
         setIsModalOpen(false);
         setNewUser({ name: "", email: "", password: "", role: "client" });
       } else {
-        addToast(data.error || "Registration failed", "error");
+        addToast(
+          data.error || (isEditing ? "Update failed" : "Registration failed"),
+          "error"
+        );
       }
     } catch (error) {
-      console.error("Registration Error:", error);
-      addToast("An error occurred during registration", "error");
+      console.error("User save error:", error);
+      addToast("An error occurred while saving user", "error");
     }
   };
 
@@ -174,12 +202,23 @@ export const AdminClients = () => {
     setIsModalOpen(true);
   };
 
-  const handleDeleteUser = (id) => {
-    if (window.confirm("Are you sure you want to delete this user?")) {
-      // API call to delete user would go here
-      localDataService.deleteUser(id);
-      setUsers(localDataService.getUsers());
-      addToast("User deleted (mock)", "info");
+  const handleDeleteUser = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this user?")) return;
+    try {
+      const res = await fetch(`/api/users/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setUsers((prev) => prev.filter((u) => u.id !== id));
+        addToast("User deleted successfully", "success");
+      } else {
+        const data = await res.json().catch(() => ({}));
+        addToast(data.error || "Failed to delete user", "error");
+      }
+    } catch (error) {
+      console.error("Delete user error:", error);
+      addToast("Error deleting user", "error");
     }
   };
 
@@ -478,6 +517,8 @@ export const AdminClients = () => {
             <option value="client">Client</option>
             <option value="project_manager">Project Manager</option>
             <option value="finance">Finance</option>
+            <option value="admin">Admin</option>
+            <option value="super_admin">Super Admin</option>
           </select>
 
           <button
@@ -1000,6 +1041,7 @@ export const AdminClients = () => {
                   <option value="client">Client</option>
                   <option value="project_manager">Project Manager</option>
                   <option value="finance">Finance</option>
+                  <option value="admin">Admin</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
               </div>

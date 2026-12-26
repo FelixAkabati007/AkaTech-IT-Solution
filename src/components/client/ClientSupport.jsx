@@ -41,6 +41,7 @@ export const ClientSupport = ({ user }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setIsSubmitting(true);
     try {
       const res = await fetch("/api/tickets", {
         method: "POST",
@@ -57,9 +58,16 @@ export const ClientSupport = ({ user }) => {
         await fetchTickets();
         setIsModalOpen(false);
         setNewTicket({ subject: "", priority: "Normal", message: "" });
+        addToast("Support ticket submitted", "success");
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        addToast(errData.error || "Failed to create ticket", "error");
       }
     } catch (error) {
       console.error("Failed to create ticket", error);
+      addToast("Failed to create ticket", "error");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -138,7 +146,10 @@ export const ClientSupport = ({ user }) => {
                       {ticket.subject}
                     </h3>
                     <p className="text-[10px] text-gray-500 font-mono">
-                      #{ticket.id} • {ticket.createdAt}
+                      #{ticket.id} •{" "}
+                      {ticket.createdAt
+                        ? new Date(ticket.createdAt).toLocaleString()
+                        : ""}
                     </p>
                   </div>
                   <div className="flex gap-1 flex-col items-end">
@@ -188,7 +199,11 @@ export const ClientSupport = ({ user }) => {
                     <div className="flex gap-3 text-xs text-gray-500">
                       <span className="font-mono">#{selectedTicket.id}</span>
                       <span>•</span>
-                      <span>{selectedTicket.createdAt}</span>
+                      <span>
+                        {selectedTicket.createdAt
+                          ? new Date(selectedTicket.createdAt).toLocaleString()
+                          : ""}
+                      </span>
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -345,6 +360,7 @@ export const ClientSupport = ({ user }) => {
                 >
                   <option value="Low">Low</option>
                   <option value="Normal">Normal</option>
+                  <option value="High">High</option>
                   <option value="Urgent">Urgent</option>
                 </select>
               </div>

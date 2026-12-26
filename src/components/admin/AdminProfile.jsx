@@ -2,8 +2,10 @@ import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { AvatarUpload } from "@components/ui/AvatarUpload";
 import { localDataService } from "@lib/localData";
+import { useToast } from "@components/ui/ToastProvider";
 
-export const AdminProfile = ({ user }) => {
+export const AdminProfile = ({ user, onUserUpdate }) => {
+  const { addToast } = useToast();
   const [profile, setProfile] = useState(user);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState(user);
@@ -18,33 +20,107 @@ export const AdminProfile = ({ user }) => {
     setFormData(user);
   }, [user]);
 
-  const handleProfileUpdate = (e) => {
-    e.preventDefault();
-    localDataService.updateUser(formData);
-    setProfile(formData);
-    setIsEditing(false);
-    // In a real app, you would show a success toast here
+  const persistProfilePatch = async (patch, successMessage) => {
+    try {
+      const res = await fetch("/api/auth/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update profile");
+      }
+      const updatedUser = data.user || { ...profile, ...patch };
+      localDataService.updateUser(updatedUser);
+      setProfile(updatedUser);
+      setFormData(updatedUser);
+      if (onUserUpdate) {
+        onUserUpdate(updatedUser);
+      }
+      if (successMessage) {
+        addToast(successMessage, "success");
+      }
+      return updatedUser;
+    } catch (error) {
+      console.error("Admin profile update failed:", error);
+      addToast(error.message || "Failed to update profile", "error");
+      return null;
+    }
   };
 
-  const handleAvatarUpload = (dataUrl) => {
+  const handleProfileUpdate = async (e) => {
+    e.preventDefault();
+    const updated = await persistProfilePatch(
+      {
+        name: formData.name,
+        phone: formData.phone,
+        company: formData.company,
+      },
+      "Profile updated",
+    );
+    if (updated) {
+      setIsEditing(false);
+    }
+  };
+
+  const handleAvatarUpload = async (dataUrl) => {
     const newAvatar = localDataService.updateAvatar(user.id, dataUrl);
     setProfile({ ...profile, avatarUrl: newAvatar });
+    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar updated");
   };
 
-  const handleGoogleSync = () => {
+  const handleGoogleSync = async () => {
     const newAvatar = localDataService.syncGoogleAvatar(user.id);
     setProfile({ ...profile, avatarUrl: newAvatar });
+    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar synced");
   };
 
-  const handleRemoveAvatar = () => {
+  const handleRemoveAvatar = async () => {
     localDataService.updateAvatar(user.id, null);
     setProfile({ ...profile, avatarUrl: null });
+    await persistProfilePatch({ avatarUrl: null }, "Avatar removed");
   };
 
-  const handlePasswordUpdate = (e) => {
+  const handlePasswordUpdate = async (e) => {
     e.preventDefault();
-    // In a real app, you would validate and update password
-    setPasswordData({ current: "", new: "", confirm: "" });
+    if (!passwordData.new) {
+      addToast("New password is required", "error");
+      return;
+    }
+    if (passwordData.new !== passwordData.confirm) {
+      addToast("New passwords do not match", "error");
+      return;
+    }
+    if (user?.hasPassword && !passwordData.current) {
+      addToast("Current password is required", "error");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          oldPassword: passwordData.current,
+          newPassword: passwordData.new,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update password");
+      }
+      addToast("Password updated successfully", "success");
+      setPasswordData({ current: "", new: "", confirm: "" });
+      if (!user?.hasPassword && onUserUpdate) {
+        onUserUpdate({ ...user, hasPassword: true });
+      }
+    } catch (error) {
+      console.error("Password update failed:", error);
+      addToast(error.message || "Failed to update password", "error");
+    }
   };
 
   return (

@@ -82,7 +82,7 @@ describe("AdminClients Component", () => {
 
     // Default fetch mocks
     global.fetch.mockImplementation((url) => {
-      if (url.includes("/api/users")) {
+      if (url.includes("/api/admin/clients") || url.includes("/api/users")) {
         return Promise.resolve({
           ok: true,
           json: () =>

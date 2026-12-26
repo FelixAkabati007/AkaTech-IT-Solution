@@ -43,6 +43,15 @@ export const AdminProjects = () => {
     loadData();
   }, []);
 
+  const normalizeProjectStatus = (status) => {
+    const normalized = String(status || "").trim().toLowerCase();
+    if (normalized === "completed") return "Completed";
+    if (normalized === "in progress" || normalized === "in-progress") {
+      return "In Progress";
+    }
+    return "Pending";
+  };
+
   /**
    * Loads projects and clients from the API
    */
@@ -51,7 +60,9 @@ export const AdminProjects = () => {
     setIsLoadingProjects(true);
     try {
       // Fetch Clients
-      const clientsRes = await fetch("/api/admin/clients");
+      const clientsRes = await fetch("/api/admin/clients", {
+        credentials: "include",
+      });
       if (!clientsRes.ok) throw new Error("Failed to fetch clients");
       const clientsData = await clientsRes.json();
 
@@ -63,7 +74,9 @@ export const AdminProjects = () => {
       setClients(mappedClients);
 
       // Fetch Projects
-      const projectsRes = await fetch("/api/admin/projects");
+      const projectsRes = await fetch("/api/admin/projects", {
+        credentials: "include",
+      });
       if (!projectsRes.ok) throw new Error("Failed to fetch projects");
       const projectsData = await projectsRes.json();
 
@@ -73,7 +86,7 @@ export const AdminProjects = () => {
         clientId: p.userId,
         title: p.name,
         description: p.notes,
-        status: p.status,
+        status: normalizeProjectStatus(p.status),
         currentPhase: p.plan, // Using plan as phase proxy
       }));
       setProjects(mappedProjects);
@@ -96,7 +109,7 @@ export const AdminProjects = () => {
         title: project.title,
         clientId: project.clientId,
         description: project.description || "",
-        status: project.status || "Pending",
+        status: normalizeProjectStatus(project.status),
       });
     } else {
       setCurrentProject(null);
@@ -121,6 +134,7 @@ export const AdminProjects = () => {
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(formData),
       });
 
@@ -139,6 +153,7 @@ export const AdminProjects = () => {
       try {
         const res = await fetch(`/api/admin/projects/${id}`, {
           method: "DELETE",
+          credentials: "include",
         });
         if (!res.ok) throw new Error("Failed to delete project");
         loadData();
@@ -154,6 +169,7 @@ export const AdminProjects = () => {
       const res = await fetch(`/api/admin/projects/${project.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           title: project.title,
           clientId: project.clientId,

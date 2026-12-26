@@ -48,16 +48,19 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
     if (!socket) return;
 
     const handleNotification = (newNotification) => {
-      if (
-        newNotification.recipientId === "all" ||
-        (user && newNotification.recipientId === user.id)
-      ) {
+      const isForAll =
+        newNotification.target === "all" ||
+        newNotification.recipientId === "all";
+      const isForUser =
+        user &&
+        (newNotification.userId === user.id ||
+          newNotification.recipientId === user.id);
+
+      if (isForAll || isForUser) {
         setNotifications((prev) => {
-          // Prevent duplicates
           if (prev.some((n) => n.id === newNotification.id)) return prev;
           return [newNotification, ...prev];
         });
-        // Optional: Show toast here
       }
     };
 
@@ -78,18 +81,13 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
         });
         if (res.ok) {
           const invoices = await res.json();
-          // Find unpaid invoices (sent, requested, overdue, draft)
-          const unpaid = invoices.find(
-            (inv) =>
-              inv.status === "sent" ||
-              inv.status === "overdue" ||
-              inv.status === "requested"
-          );
+          const unpaid = invoices.find((inv) => {
+            const st = (inv.status || "").toLowerCase();
+            return st === "sent" || st === "overdue" || st === "unpaid";
+          });
 
           if (unpaid) {
-            console.log("Redirecting to billing due to unpaid invoice");
             setActiveTab("billing");
-            // Optional: Add a toast notification here to explain why
           }
         }
       } catch (error) {
@@ -110,7 +108,13 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
   const renderContent = () => {
     switch (activeTab) {
       case "dashboard":
-        return <ClientDashboard user={user} notifications={notifications} />;
+        return (
+          <ClientDashboard
+            user={user}
+            notifications={notifications}
+            setActiveTab={setActiveTab}
+          />
+        );
       case "projects":
         return <ClientProjects user={user} />;
       case "billing":
@@ -120,7 +124,13 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
       case "profile":
         return <ClientProfile user={user} onUserUpdate={onUserUpdate} />;
       default:
-        return <ClientDashboard user={user} notifications={notifications} />;
+        return (
+          <ClientDashboard
+            user={user}
+            notifications={notifications}
+            setActiveTab={setActiveTab}
+          />
+        );
     }
   };
 

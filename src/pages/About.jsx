@@ -11,7 +11,9 @@ export const About = () => {
   useEffect(() => {
     const checkSubscriptionStatus = async () => {
       try {
-        const res = await fetch("/api/subscriptions", { credentials: "include" });
+        const res = await fetch("/api/client/subscriptions", {
+          credentials: "include",
+        });
         if (res.ok) {
           const subscriptions = await res.json();
           const active =

@@ -20,29 +20,67 @@ export const ClientProfile = ({ user, onUserUpdate }) => {
     setFormData(user);
   }, [user]);
 
-  const handleProfileUpdate = (e) => {
-    e.preventDefault();
-    // For now keeping localDataService for profile details, but user might expect real update
-    // Ideally this should also call an API
-    localDataService.updateUser(formData);
-    setProfile(formData);
-    setIsEditing(false);
-    addToast("Profile updated", "success");
+  const persistProfilePatch = async (patch, successMessage) => {
+    try {
+      const res = await fetch("/api/auth/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update profile");
+      }
+      const updatedUser = data.user || { ...profile, ...patch };
+      localDataService.updateUser(updatedUser);
+      setProfile(updatedUser);
+      setFormData(updatedUser);
+      if (onUserUpdate) {
+        onUserUpdate(updatedUser);
+      }
+      if (successMessage) {
+        addToast(successMessage, "success");
+      }
+      return updatedUser;
+    } catch (error) {
+      console.error("Profile update failed:", error);
+      addToast(error.message || "Failed to update profile", "error");
+      return null;
+    }
   };
 
-  const handleAvatarUpload = (dataUrl) => {
+  const handleProfileUpdate = async (e) => {
+    e.preventDefault();
+    const updated = await persistProfilePatch(
+      {
+        name: formData.name,
+        phone: formData.phone,
+        company: formData.company,
+      },
+      "Profile updated",
+    );
+    if (updated) {
+      setIsEditing(false);
+    }
+  };
+
+  const handleAvatarUpload = async (dataUrl) => {
     const newAvatar = localDataService.updateAvatar(user.id, dataUrl);
     setProfile({ ...profile, avatarUrl: newAvatar });
+    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar updated");
   };
 
-  const handleGoogleSync = () => {
+  const handleGoogleSync = async () => {
     const newAvatar = localDataService.syncGoogleAvatar(user.id);
     setProfile({ ...profile, avatarUrl: newAvatar });
+    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar synced");
   };
 
-  const handleRemoveAvatar = () => {
+  const handleRemoveAvatar = async () => {
     localDataService.updateAvatar(user.id, null);
     setProfile({ ...profile, avatarUrl: null });
+    await persistProfilePatch({ avatarUrl: null }, "Avatar removed");
   };
 
   const handlePasswordUpdate = async (e) => {

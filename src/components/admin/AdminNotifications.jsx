@@ -225,16 +225,16 @@ const AdminNotifications = () => {
                       </h4>
                       <span
                         className={`text-xs px-2 py-1 rounded-full ${
-                          item.type === "error"
+                          (item.type || "info") === "error"
                             ? "bg-red-100 text-red-600"
-                            : item.type === "warning"
+                            : (item.type || "info") === "warning"
                             ? "bg-orange-100 text-orange-600"
-                            : item.type === "success"
+                            : (item.type || "info") === "success"
                             ? "bg-green-100 text-green-600"
                             : "bg-blue-100 text-blue-600"
                         }`}
                       >
-                        {item.type}
+                        {item.type || "info"}
                       </span>
                     </div>
                     <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">
@@ -243,7 +243,7 @@ const AdminNotifications = () => {
                     <div className="flex justify-between items-center text-xs text-gray-400">
                       <span className="flex items-center gap-1">
                         <Icons.Users className="w-3 h-3" />
-                        {item.recipientId === "all"
+                        {item.target === "all" || item.recipientId === "all"
                           ? "Broadcast"
                           : "Single User"}
                       </span>

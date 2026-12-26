@@ -56,15 +56,18 @@ export const AdminMessages = () => {
       return;
 
     try {
-      // In a real app, use a bulk delete endpoint
-      // For now, delete one by one or send array
-      const promises = Array.from(selectedIds).map((id) =>
+      const idsToDelete = Array.from(selectedIds);
+      const promises = idsToDelete.map((id) =>
         fetch(`${API_URL}/messages/${id}`, {
           method: "DELETE",
           credentials: "include",
         })
       );
       await Promise.all(promises);
+      setMessages((prev) => prev.filter((m) => !selectedIds.has(m.id)));
+      if (selectedMessage && selectedIds.has(selectedMessage.id)) {
+        setSelectedMessage(null);
+      }
       setSelectedIds(new Set());
     } catch (err) {
       console.error("Bulk delete failed", err);
@@ -176,7 +179,11 @@ export const AdminMessages = () => {
       const data = await res.json();
       // Sort by date desc
       setMessages(
-        data.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        data.sort(
+          (a, b) =>
+            new Date(b.createdAt || b.timestamp || 0) -
+            new Date(a.createdAt || a.timestamp || 0)
+        )
       );
     } catch (err) {
       console.warn("API unavailable, switching to offline mode:", err.message);
@@ -229,10 +236,12 @@ export const AdminMessages = () => {
   const handleOutlookReply = () => {
     if (!selectedMessage) return;
 
+    const msgDate =
+      selectedMessage.createdAt || selectedMessage.timestamp || "";
     const subject = `Re: ${selectedMessage.subject}`;
     const body = `\n\n--- Original Message ---\nFrom: ${
       selectedMessage.name
-    }\nDate: ${selectedMessage.timestamp}\n\n${
+    }\nDate: ${msgDate}\n\n${
       selectedMessage.content || selectedMessage.message
     }`;
 
@@ -257,11 +266,16 @@ export const AdminMessages = () => {
     e.stopPropagation();
     if (window.confirm("Delete this message?")) {
       try {
-        await fetch(`${API_URL}/messages/${id}`, {
+        const res = await fetch(`${API_URL}/messages/${id}`, {
           method: "DELETE",
           credentials: "include",
         });
-        // UI updates via socket
+        if (res.ok) {
+          setMessages((prev) => prev.filter((m) => m.id !== id));
+          if (selectedMessage && selectedMessage.id === id) {
+            setSelectedMessage(null);
+          }
+        }
       } catch (err) {
         console.error("Delete failed", err);
       }
@@ -454,9 +468,9 @@ export const AdminMessages = () => {
                         {msg.name || "Admin"}
                       </h3>
                       <span className="text-xs text-gray-400 whitespace-nowrap ml-2">
-                        {msg.timestamp &&
-                        !isNaN(new Date(msg.timestamp).getTime())
-                          ? format(new Date(msg.timestamp), "MMM d")
+                        {(msg.createdAt || msg.timestamp) &&
+                        !isNaN(new Date(msg.createdAt || msg.timestamp).getTime())
+                          ? format(new Date(msg.createdAt || msg.timestamp), "MMM d")
                           : ""}
                       </span>
                     </div>
@@ -544,15 +558,26 @@ export const AdminMessages = () => {
               </div>
               <div className="flex items-center gap-2">
                 <div className="text-xs text-gray-400 text-right">
-                  {selectedMessage.timestamp &&
-                  !isNaN(new Date(selectedMessage.timestamp).getTime()) ? (
+                  {(selectedMessage.createdAt || selectedMessage.timestamp) &&
+                  !isNaN(
+                    new Date(
+                      selectedMessage.createdAt || selectedMessage.timestamp
+                    ).getTime()
+                  ) ? (
                     <>
                       {format(
-                        new Date(selectedMessage.timestamp),
+                        new Date(
+                          selectedMessage.createdAt || selectedMessage.timestamp
+                        ),
                         "MMM d, yyyy"
                       )}
                       <br />
-                      {format(new Date(selectedMessage.timestamp), "h:mm a")}
+                      {format(
+                        new Date(
+                          selectedMessage.createdAt || selectedMessage.timestamp
+                        ),
+                        "h:mm a"
+                      )}
                     </>
                   ) : (
                     "No Date"
