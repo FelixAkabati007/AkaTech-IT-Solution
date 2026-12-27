@@ -129,23 +129,26 @@ const verifyPassword = async (password, storedHash) => {
   };
 };
 
+const getCookieOptions = () => {
+  const isProd = process.env.NODE_ENV === "production";
+  const crossSite = process.env.CROSS_SITE_COOKIES === "true";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd && crossSite ? "none" : "lax",
+    path: "/",
+  };
+};
+
 const setAuthCookie = (res, token) => {
   res.cookie("auth_token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/",
+    ...getCookieOptions(),
     maxAge: 24 * 60 * 60 * 1000,
   });
 };
 
 const clearAuthCookie = (res) => {
-  res.clearCookie("auth_token", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/",
-  });
+  res.clearCookie("auth_token", getCookieOptions());
 };
 
 const ADMIN_ROLES = new Set(["admin", "super_admin"]);

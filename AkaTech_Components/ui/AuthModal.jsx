@@ -11,6 +11,7 @@ export const AuthModal = ({
   onLogin,
   onSignup,
   onGoogleLogin,
+  isGoogleConfigured = true,
 }) => {
   const [isLoginView, setIsLoginView] = useState(true);
   const [email, setEmail] = useState("");
@@ -161,8 +162,20 @@ export const AuthModal = ({
             </div>
 
             <button
-              onClick={() => googleLogin()}
-              className="w-full bg-gray-50 dark:bg-white text-black py-3 mb-6 flex items-center justify-center gap-3 hover:bg-gray-100 dark:hover:bg-gray-200 transition border border-gray-200 dark:border-transparent"
+              type="button"
+              onClick={() => {
+                if (!isGoogleConfigured) {
+                  addToast(
+                    "Google Sign-In is not configured. Set VITE_GOOGLE_CLIENT_ID in environment variables.",
+                    "error"
+                  );
+                  return;
+                }
+                googleLogin();
+              }}
+              className={`w-full bg-gray-50 dark:bg-white text-black py-3 mb-6 flex items-center justify-center gap-3 hover:bg-gray-100 dark:hover:bg-gray-200 transition border border-gray-200 dark:border-transparent ${
+                !isGoogleConfigured ? "opacity-60" : ""
+              }`}
             >
               <Icons.Google className="w-5 h-5" />
               <span className="text-xs font-bold uppercase tracking-wider">

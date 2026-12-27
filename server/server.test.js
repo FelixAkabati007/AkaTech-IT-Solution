@@ -730,5 +730,107 @@ describe("Cross-Role RBAC & Workflow API", () => {
       });
       expect([200, 201]).toContain(authPost.status);
     });
+
+    it("verifies audience, email_verified, and production config on POST /api/signup/verify-google", async () => {
+      const prevNodeEnv = process.env.NODE_ENV;
+      const prevGoogleClientId = process.env.GOOGLE_CLIENT_ID;
+      const prevViteGoogleClientId = process.env.VITE_GOOGLE_CLIENT_ID;
+      const originalFetch = globalThis.fetch;
+
+      try {
+        process.env.NODE_ENV = "production";
+        delete process.env.GOOGLE_CLIENT_ID;
+        delete process.env.VITE_GOOGLE_CLIENT_ID;
+
+        const unconfigured = await api("/api/signup/verify-google", {
+          method: "POST",
+          body: { token: "ya29.access-token" },
+        });
+        expect(unconfigured.status).toBe(503);
+
+        process.env.NODE_ENV = "test";
+        process.env.GOOGLE_CLIENT_ID = "expected-client.apps.googleusercontent.com";
+
+        let mockTokenInfo = {
+          aud: "wrong-client.apps.googleusercontent.com",
+          sub: "g-1",
+          email: "client1@example.com",
+          email_verified: "true",
+        };
+        let mockUserInfo = {
+          sub: "g-1",
+          email: "client1@example.com",
+          name: "Client One",
+          email_verified: true,
+        };
+
+        globalThis.fetch = vi.fn(async (url, init) => {
+          const urlStr = String(url);
+          if (urlStr.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+            return new Response(JSON.stringify(mockTokenInfo), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (urlStr.startsWith("https://www.googleapis.com/oauth2/v3/userinfo")) {
+            return new Response(JSON.stringify(mockUserInfo), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          return originalFetch(url, init);
+        });
+
+        // Audience mismatch rejected
+        const wrongAud = await api("/api/signup/verify-google", {
+          method: "POST",
+          body: { token: "ya29.wrong-aud" },
+        });
+        expect(wrongAud.status).toBe(401);
+
+        // Unverified email rejected
+        mockTokenInfo = {
+          aud: "expected-client.apps.googleusercontent.com",
+          sub: "g-1",
+          email: "client1@example.com",
+          email_verified: "false",
+        };
+        mockUserInfo = {
+          sub: "g-1",
+          email: "client1@example.com",
+          name: "Client One",
+          email_verified: false,
+        };
+        const unverified = await api("/api/signup/verify-google", {
+          method: "POST",
+          body: { token: "ya29.unverified" },
+        });
+        expect(unverified.status).toBe(401);
+
+        // Valid audience + verified email succeeds
+        mockTokenInfo.email_verified = "true";
+        mockUserInfo.email_verified = true;
+        const okRes = await api("/api/signup/verify-google", {
+          method: "POST",
+          body: { token: "ya29.valid" },
+        });
+        expect(okRes.status).toBe(200);
+        expect(okRes.data.user.email).toBe("client1@example.com");
+        expect(okRes.data.signupToken).toBeTruthy();
+      } finally {
+        globalThis.fetch = originalFetch;
+        process.env.NODE_ENV = prevNodeEnv;
+        if (prevGoogleClientId !== undefined) {
+          process.env.GOOGLE_CLIENT_ID = prevGoogleClientId;
+        } else {
+          delete process.env.GOOGLE_CLIENT_ID;
+        }
+        if (prevViteGoogleClientId !== undefined) {
+          process.env.VITE_GOOGLE_CLIENT_ID = prevViteGoogleClientId;
+        } else {
+          delete process.env.VITE_GOOGLE_CLIENT_ID;
+        }
+      }
+    });
   });
 });

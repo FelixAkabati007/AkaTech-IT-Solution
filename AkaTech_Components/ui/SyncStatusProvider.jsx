@@ -11,6 +11,12 @@ const SOCKET_URL =
     ? window.location.origin
     : "http://localhost:3001");
 
+const IS_SERVERLESS_HOST =
+  typeof window !== "undefined" &&
+  import.meta.env.PROD &&
+  !import.meta.env.VITE_SOCKET_URL &&
+  !import.meta.env.VITE_API_URL;
+
 export const SyncStatusProvider = ({ children }) => {
   const [status, setStatus] = useState("connecting"); // connecting, synced, syncing, error, offline
   const [lastSync, setLastSync] = useState(null);
@@ -18,12 +24,62 @@ export const SyncStatusProvider = ({ children }) => {
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
+    let pollTimer = null;
+    let isCancelled = false;
+
+    const checkHttpHealth = async () => {
+      if (isCancelled) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setStatus("offline");
+        return;
+      }
+      try {
+        const res = await fetch("/api/health", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!isCancelled) {
+          if (res.ok) {
+            setStatus("synced");
+            setLastSync(new Date());
+            setErrorMessage("");
+          } else {
+            setStatus("error");
+            setErrorMessage("Server unavailable");
+          }
+        }
+      } catch {
+        if (!isCancelled) {
+          setStatus("offline");
+        }
+      }
+    };
+
+    const startHttpFallback = () => {
+      if (pollTimer) return;
+      void checkHttpHealth();
+      pollTimer = setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) {
+          void checkHttpHealth();
+        }
+      }, 30000);
+    };
+
+    if (IS_SERVERLESS_HOST) {
+      startHttpFallback();
+      return () => {
+        isCancelled = true;
+        if (pollTimer) clearInterval(pollTimer);
+      };
+    }
+
     const newSocket = io(SOCKET_URL, {
       path: "/socket.io",
       transports: ["websocket", "polling"],
       withCredentials: true,
       reconnection: true,
-      reconnectionAttempts: Infinity,
+      reconnectionAttempts: 2,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       randomizationFactor: 0.5,
@@ -34,6 +90,7 @@ export const SyncStatusProvider = ({ children }) => {
     newSocket.on("connect", () => {
       setStatus("synced");
       setLastSync(new Date());
+      setErrorMessage("");
     });
 
     newSocket.on("disconnect", (reason) => {
@@ -43,9 +100,14 @@ export const SyncStatusProvider = ({ children }) => {
       }
     });
 
-    newSocket.on("connect_error", (err) => {
-      setStatus("error");
-      setErrorMessage("Connection failed");
+    newSocket.on("connect_error", () => {
+      startHttpFallback();
+    });
+
+    newSocket.io.on("reconnect_failed", () => {
+      newSocket.close();
+      setSocket(null);
+      startHttpFallback();
     });
 
     newSocket.on("heartbeat", (data) => {
@@ -77,6 +139,8 @@ export const SyncStatusProvider = ({ children }) => {
     });
 
     return () => {
+      isCancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
       newSocket.disconnect();
     };
   }, []);

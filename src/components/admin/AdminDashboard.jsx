@@ -137,8 +137,12 @@ export const AdminDashboard = () => {
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("subscriptionUpdated", handleCustomEvent);
 
-    // Poll system health every 10 seconds
-    const healthInterval = setInterval(fetchData, 10000);
+    // Poll system health every 30 seconds while tab is visible
+    const healthInterval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchData();
+      }
+    }, 30000);
 
     return () => {
       if (socket) {

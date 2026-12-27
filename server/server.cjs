@@ -108,6 +108,7 @@ if (!SECRET_KEY) {
 }
 
 // --- Middleware ---
+app.set("trust proxy", 1);
 app.use(
   helmet({
     crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
@@ -507,13 +508,23 @@ app.post("/api/webhooks/payment", async (req, res) => {
 
 // --- Routes ---
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const googleClient = new OAuth2Client(
+  process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID,
+);
 
 // Google Auth (Unified for Signup and Login)
 
 app.post("/api/signup/verify-google", async (req, res) => {
   const { token } = req.body;
   if (!token) return res.status(400).json({ error: "Token required" });
+
+  const expectedClientId =
+    process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID;
+  if (process.env.NODE_ENV === "production" && !expectedClientId) {
+    return res
+      .status(503)
+      .json({ error: "Google authentication is not configured on the server" });
+  }
 
   try {
     let googleUser = {};
@@ -524,7 +535,7 @@ app.post("/api/signup/verify-google", async (req, res) => {
       try {
         const ticket = await googleClient.verifyIdToken({
           idToken: token,
-          audience: process.env.GOOGLE_CLIENT_ID,
+          audience: expectedClientId,
         });
         const payload = ticket.getPayload();
         googleUser = {
@@ -537,20 +548,19 @@ app.post("/api/signup/verify-google", async (req, res) => {
       } catch (verifyErr) {
         console.warn(
           "Local verifyIdToken failed (likely system clock skew/timezone difference), validating via Google tokeninfo API:",
-          verifyErr.message
+          verifyErr.message,
         );
         // Fallback to Google's official online validation endpoint (evaluated using Google server time)
         const tokenInfoRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`,
         );
         if (!tokenInfoRes.ok) {
           const errData = await tokenInfoRes.json().catch(() => ({}));
           throw new Error(
-            errData.error_description || errData.error || verifyErr.message
+            errData.error_description || errData.error || verifyErr.message,
           );
         }
         const payload = await tokenInfoRes.json();
-        const expectedClientId = process.env.GOOGLE_CLIENT_ID;
         if (
           expectedClientId &&
           payload.aud !== expectedClientId &&
@@ -575,7 +585,22 @@ app.post("/api/signup/verify-google", async (req, res) => {
         };
       }
     } else {
-      // Access Token
+      // Access Token: verify token audience + scope via tokeninfo before trusting profile
+      const tokenInfoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
+      );
+      if (!tokenInfoRes.ok) {
+        throw new Error("Invalid or expired Google access token");
+      }
+      const tokenInfo = await tokenInfoRes.json();
+      if (
+        expectedClientId &&
+        tokenInfo.aud !== expectedClientId &&
+        tokenInfo.azp !== expectedClientId
+      ) {
+        throw new Error("Token audience mismatch");
+      }
+
       const userInfoRes = await fetch(
         "https://www.googleapis.com/oauth2/v3/userinfo",
         {
@@ -586,18 +611,28 @@ app.post("/api/signup/verify-google", async (req, res) => {
         throw new Error("Failed to fetch user info with access token");
       const payload = await userInfoRes.json();
       googleUser = {
-        sub: payload.sub,
-        email: payload.email,
+        sub: payload.sub || tokenInfo.sub,
+        email: payload.email || tokenInfo.email,
         name: payload.name,
         picture: payload.picture,
-        email_verified: payload.email_verified, // UserInfo might not have this, but usually implied if we got it?
+        email_verified:
+          payload.email_verified === true ||
+          payload.email_verified === "true" ||
+          tokenInfo.email_verified === true ||
+          tokenInfo.email_verified === "true",
       };
     }
 
-    if (!googleUser.email)
+    if (!googleUser.email) {
       return res
         .status(400)
         .json({ error: "Email not found in Google profile" });
+    }
+    if (!googleUser.email_verified) {
+      return res
+        .status(401)
+        .json({ error: "Google email address is not verified" });
+    }
 
     // Special Admin Logic
     let role = "client";

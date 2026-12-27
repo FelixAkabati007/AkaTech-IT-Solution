@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { localDataService } from "@lib/localData";
 import { useToast } from "@components/ui/ToastProvider";
-import { io } from "socket.io-client";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { jsPDF } from "jspdf";
 
 export const AdminClients = () => {
@@ -15,6 +15,7 @@ export const AdminClients = () => {
     role: "client",
   });
   const { addToast } = useToast();
+  const { socket } = useSyncStatus();
 
   // Search, Filter, Pagination, Sorting
   const [searchQuery, setSearchQuery] = useState("");
@@ -107,16 +108,10 @@ export const AdminClients = () => {
   }, [fetchUsers]);
 
   useEffect(() => {
-    const socket = io({
-      path: "/socket.io",
-      transports: ["websocket", "polling"],
-      withCredentials: true,
-      reconnectionAttempts: 5,
-    });
+    if (!socket) return;
 
-    socket.on("user_registered", (registeredUser) => {
+    const handleUserRegistered = (registeredUser) => {
       setUsers((prevUsers) => {
-        // Prevent duplicates
         if (
           prevUsers.some(
             (u) =>
@@ -128,17 +123,24 @@ export const AdminClients = () => {
         addToast(`New client registered: ${registeredUser.name}`, "info");
         return [...prevUsers, registeredUser];
       });
-    });
+    };
 
-    // Listen for invoice updates to keep metrics in sync
-    socket.on("invoice_generated", () => fetchInvoices());
-    socket.on("invoice_paid", () => fetchInvoices());
-    socket.on("new_invoice_request", () => fetchInvoices());
+    const handleInvoiceUpdate = () => {
+      fetchInvoices();
+    };
+
+    socket.on("user_registered", handleUserRegistered);
+    socket.on("invoice_generated", handleInvoiceUpdate);
+    socket.on("invoice_paid", handleInvoiceUpdate);
+    socket.on("new_invoice_request", handleInvoiceUpdate);
 
     return () => {
-      socket.disconnect();
+      socket.off("user_registered", handleUserRegistered);
+      socket.off("invoice_generated", handleInvoiceUpdate);
+      socket.off("invoice_paid", handleInvoiceUpdate);
+      socket.off("new_invoice_request", handleInvoiceUpdate);
     };
-  }, [addToast, fetchInvoices]);
+  }, [socket, addToast, fetchInvoices]);
 
   const handleRegister = async (e) => {
     e.preventDefault();

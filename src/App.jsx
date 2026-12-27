@@ -133,7 +133,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    fetch("/api/logout", { method: "POST" })
+    fetch("/api/logout", { method: "POST", credentials: "include" })
       .then(() => {
         setUser(null);
         setView("landing");
@@ -190,32 +190,25 @@ export default function App() {
       });
   };
 
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+  const isGoogleConfigured = Boolean(googleClientId);
 
   useEffect(() => {
-    if (!googleClientId) {
-      console.error(
-        "Critical Error: VITE_GOOGLE_CLIENT_ID is missing in environment variables. Google Auth will fail."
-      );
-    } else {
-      // Debug log to ensure Client ID is loaded (masked for security)
-      console.log(
-        "Google Client ID loaded:",
-        googleClientId.substring(0, 10) + "..."
+    if (!isGoogleConfigured && import.meta.env.MODE !== "test") {
+      console.warn(
+        "VITE_GOOGLE_CLIENT_ID is not configured. Google Sign-In will remain disabled until configured."
       );
     }
-  }, [googleClientId]);
-
-  const activeGoogleClientId =
-    googleClientId ||
-    "336631405778-sngll5qo5a8mo57ifn9ru8ol1m7r7cgs.apps.googleusercontent.com";
+  }, [isGoogleConfigured]);
 
   return (
     <GoogleOAuthProvider
-      clientId={activeGoogleClientId}
-      onScriptLoadError={() =>
-        console.error("Google Sign-In script failed to load")
-      }
+      clientId={googleClientId || "unconfigured"}
+      onScriptLoadError={() => {
+        if (isGoogleConfigured) {
+          console.error("Google Sign-In script failed to load");
+        }
+      }}
     >
       <div className={`min-h-screen ${mode} transition-colors duration-300`}>
         <Analytics />
@@ -348,6 +341,7 @@ export default function App() {
                 onClose={() => setAuthModalOpen(false)}
                 onLogin={handleLogin}
                 onGoogleLogin={handleGoogleLogin}
+                isGoogleConfigured={isGoogleConfigured}
               />
               <Toaster position="top-center" />
             </div>
