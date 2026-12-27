@@ -878,8 +878,8 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(dbFail.status).toBe(503);
       expect(dbFail.data.status).toBe("unhealthy");
 
-      const vercelEntry = require("../api/index.cjs");
-      expect(typeof vercelEntry).toBe("function");
+      const vercelEntry = await import("../api/index.js");
+      expect(typeof vercelEntry.default).toBe("function");
     });
   });
 });

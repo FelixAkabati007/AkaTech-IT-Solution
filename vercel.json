@@ -33,14 +33,14 @@
     }
   ],
   "functions": {
-    "api/index.cjs": {
+    "api/index.js": {
       "includeFiles": "server/**"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.cjs"
+      "destination": "/api/index.js"
     },
     {
       "source": "/(.*)",
