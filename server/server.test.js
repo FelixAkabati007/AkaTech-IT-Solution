@@ -863,7 +863,7 @@ describe("Cross-Role RBAC & Workflow API", () => {
     it("reports Neon DB health on GET /api/health/db and loads api/index.js cleanly under ESM", async () => {
       const dbOk = await api("/api/health/db");
       expect(dbOk.status).toBe(200);
-      expect(dbOk.data).toEqual({
+      expect(dbOk.data).toMatchObject({
         status: "healthy",
         database: "connected",
         latency: 4,
@@ -878,8 +878,8 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(dbFail.status).toBe(503);
       expect(dbFail.data.status).toBe("unhealthy");
 
-      const vercelEntry = await import("../api/index.js");
-      expect(typeof vercelEntry.default).toBe("function");
+      const vercelEntry = require("../api/index.cjs");
+      expect(typeof vercelEntry).toBe("function");
     });
   });
 });

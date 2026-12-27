@@ -15,6 +15,7 @@ const xss = require("xss");
 const crypto = require("crypto");
 const { OAuth2Client } = require("google-auth-library");
 const dal = require("./dal.cjs");
+const { hasDatabaseUrl, dbDriver } = require("./db/index.cjs");
 const {
   sendEmail,
   sendLoginNotification,
@@ -104,8 +105,10 @@ io.on("connection", (socket) => {
 const PORT = process.env.PORT || 3001;
 const SECRET_KEY = process.env.JWT_SECRET;
 if (!SECRET_KEY) {
-  console.error("FATAL: JWT_SECRET is not defined in .env");
-  process.exit(1);
+  console.error("FATAL: JWT_SECRET is not defined in environment");
+  if (require.main === module && !process.env.VERCEL) {
+    process.exit(1);
+  }
 }
 
 // --- Middleware ---
@@ -161,18 +164,27 @@ app.get("/api/health/db", async (req, res) => {
       return res.status(503).json({
         status: "unhealthy",
         database: "disconnected",
+        configured: hasDatabaseUrl,
+        driver: dbDriver,
+        jwtConfigured: Boolean(SECRET_KEY),
         error: dbHealth?.error || "Database not configured",
       });
     }
     return res.json({
       status: "healthy",
       database: "connected",
+      configured: hasDatabaseUrl,
+      driver: dbDriver,
+      jwtConfigured: Boolean(SECRET_KEY),
       latency: dbHealth.latency,
     });
   } catch (error) {
     return res.status(503).json({
       status: "unhealthy",
       database: "error",
+      configured: hasDatabaseUrl,
+      driver: dbDriver,
+      jwtConfigured: Boolean(SECRET_KEY),
       error: error.message,
     });
   }
