@@ -5,7 +5,17 @@ import { Icons } from "@components/ui/Icons";
 
 const SyncStatusContext = createContext();
 
-const SOCKET_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+const SOCKET_URL =
+  import.meta.env.VITE_API_URL ||
+  (typeof window !== "undefined"
+    ? window.location.origin
+    : "http://localhost:3001");
+
+const IS_SERVERLESS_HOST =
+  typeof window !== "undefined" &&
+  import.meta.env.PROD &&
+  !import.meta.env.VITE_SOCKET_URL &&
+  !import.meta.env.VITE_API_URL;
 
 export const SyncStatusProvider = ({ children }) => {
   const [status, setStatus] = useState("connecting"); // connecting, synced, syncing, error, offline
@@ -14,12 +24,62 @@ export const SyncStatusProvider = ({ children }) => {
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
+    let pollTimer = null;
+    let isCancelled = false;
+
+    const checkHttpHealth = async () => {
+      if (isCancelled) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setStatus("offline");
+        return;
+      }
+      try {
+        const res = await fetch("/api/health", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!isCancelled) {
+          if (res.ok) {
+            setStatus("synced");
+            setLastSync(new Date());
+            setErrorMessage("");
+          } else {
+            setStatus("error");
+            setErrorMessage("Server unavailable");
+          }
+        }
+      } catch {
+        if (!isCancelled) {
+          setStatus("offline");
+        }
+      }
+    };
+
+    const startHttpFallback = () => {
+      if (pollTimer) return;
+      void checkHttpHealth();
+      pollTimer = setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) {
+          void checkHttpHealth();
+        }
+      }, 30000);
+    };
+
+    if (IS_SERVERLESS_HOST) {
+      startHttpFallback();
+      return () => {
+        isCancelled = true;
+        if (pollTimer) clearInterval(pollTimer);
+      };
+    }
+
     const newSocket = io(SOCKET_URL, {
       path: "/socket.io",
       transports: ["websocket", "polling"],
       withCredentials: true,
       reconnection: true,
-      reconnectionAttempts: Infinity,
+      reconnectionAttempts: 2,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       randomizationFactor: 0.5,
@@ -30,6 +90,7 @@ export const SyncStatusProvider = ({ children }) => {
     newSocket.on("connect", () => {
       setStatus("synced");
       setLastSync(new Date());
+      setErrorMessage("");
     });
 
     newSocket.on("disconnect", (reason) => {
@@ -39,9 +100,14 @@ export const SyncStatusProvider = ({ children }) => {
       }
     });
 
-    newSocket.on("connect_error", (err) => {
-      setStatus("error");
-      setErrorMessage("Connection failed");
+    newSocket.on("connect_error", () => {
+      startHttpFallback();
+    });
+
+    newSocket.io.on("reconnect_failed", () => {
+      newSocket.close();
+      setSocket(null);
+      startHttpFallback();
     });
 
     newSocket.on("heartbeat", (data) => {
@@ -73,6 +139,8 @@ export const SyncStatusProvider = ({ children }) => {
     });
 
     return () => {
+      isCancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
       newSocket.disconnect();
     };
   }, []);
@@ -90,29 +158,29 @@ export const SyncStatusProvider = ({ children }) => {
         return {
           icon: <Icons.CheckCircle size={16} />,
           text: "Synced",
-          color: "text-green-500",
-          bg: "bg-green-500/10 border-green-500/20",
+          color: "text-emerald-700 dark:text-emerald-400",
+          bg: "bg-white/95 dark:bg-neutral-900/95 border-emerald-500/30",
         };
       case "error":
         return {
           icon: <Icons.AlertTriangle size={16} />,
           text: "Sync Failed",
-          color: "text-red-500",
-          bg: "bg-red-500/10 border-red-500/20",
+          color: "text-red-600 dark:text-red-400",
+          bg: "bg-white/95 dark:bg-neutral-900/95 border-red-500/30",
         };
       case "offline":
         return {
           icon: <Icons.Server size={16} />,
           text: "Offline",
-          color: "text-gray-500",
-          bg: "bg-gray-500/10 border-gray-500/20",
+          color: "text-gray-600 dark:text-gray-400",
+          bg: "bg-white/95 dark:bg-neutral-900/95 border-gray-500/30",
         };
       default:
         return {
           icon: <Icons.Loader className="animate-spin" size={16} />,
           text: "Connecting...",
-          color: "text-yellow-500",
-          bg: "bg-yellow-500/10 border-yellow-500/20",
+          color: "text-amber-600 dark:text-amber-400",
+          bg: "bg-white/95 dark:bg-neutral-900/95 border-amber-500/30",
         };
     }
   };
@@ -122,17 +190,17 @@ export const SyncStatusProvider = ({ children }) => {
   return (
     <SyncStatusContext.Provider value={{ status, lastSync, socket }}>
       {children}
-      <div className="fixed bottom-6 left-6 z-[100] pointer-events-none">
+      <div className="fixed bottom-4 right-24 sm:bottom-5 sm:right-28 z-40 pointer-events-none">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className={`pointer-events-auto px-3 py-2 rounded-full border backdrop-blur-md flex items-center gap-2 shadow-lg transition-colors duration-300 ${display.bg} ${display.color}`}
+          className={`pointer-events-auto px-3 py-1.5 rounded-full border backdrop-blur-md flex items-center gap-2 shadow-lg transition-colors duration-300 ${display.bg} ${display.color}`}
         >
           {display.icon}
           <div className="flex flex-col leading-none">
             <span className="text-xs font-bold">{display.text}</span>
             {lastSync && status === "synced" && (
-              <span className="text-[10px] opacity-70">
+              <span className="text-[10px] opacity-80">
                 {lastSync.toLocaleTimeString([], {
                   hour: "2-digit",
                   minute: "2-digit",

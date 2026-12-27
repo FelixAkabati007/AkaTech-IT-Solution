@@ -19,25 +19,31 @@ import { AdminMessages } from "./AdminMessages";
 import { AdminSubscriptions } from "./AdminSubscriptions";
 import AdminNotifications from "./AdminNotifications";
 
-export const AdminLayout = ({ user, onLogout }) => {
+export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
-  // Removed hardcoded admin auto-login logic for security (C-02)
+  const isFullAdmin = ["admin", "super_admin"].includes(user?.role);
+  const isProjectManager = user?.role === "project_manager";
+  const isFinance = user?.role === "finance";
 
-  const menuItems = [
-    { id: "dashboard", label: "Dashboard", icon: Icons.LayoutDashboard },
-    { id: "messages", label: "Messages", icon: Icons.MessageSquare },
-    { id: "notifications", label: "Notifications", icon: Icons.Bell },
-    { id: "clients", label: "Clients", icon: Icons.Users },
-    { id: "projects", label: "Projects", icon: Icons.Briefcase },
-    { id: "subscriptions", label: "Subscriptions", icon: Icons.CreditCard },
-    { id: "billing", label: "Billing", icon: Icons.CreditCard },
-    { id: "support", label: "Support", icon: Icons.LifeBuoy },
-    { id: "settings", label: "Settings", icon: Icons.Settings },
+  const allMenuItems = [
+    { id: "dashboard", label: "Dashboard", icon: Icons.LayoutDashboard, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "messages", label: "Messages", icon: Icons.MessageSquare, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "notifications", label: "Notifications", icon: Icons.Bell, roles: ["admin", "super_admin"] },
+    { id: "clients", label: "Clients", icon: Icons.Users, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "projects", label: "Projects", icon: Icons.Briefcase, roles: ["admin", "super_admin", "project_manager"] },
+    { id: "subscriptions", label: "Subscriptions", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
+    { id: "billing", label: "Billing", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
+    { id: "support", label: "Support", icon: Icons.LifeBuoy, roles: ["admin", "super_admin", "project_manager"] },
+    { id: "settings", label: "Settings", icon: Icons.Settings, roles: ["admin", "super_admin"] },
   ];
+
+  const menuItems = allMenuItems.filter(
+    (item) => isFullAdmin || item.roles.includes(user?.role) || (isProjectManager && item.roles.includes("project_manager")) || (isFinance && item.roles.includes("finance")),
+  );
 
   const componentIds = menuItems.map((item) => item.id);
   const syncStatuses = useSyncStatus(componentIds);
@@ -63,7 +69,7 @@ export const AdminLayout = ({ user, onLogout }) => {
       case "settings":
         return <AdminSettings />;
       case "profile":
-        return <AdminProfile user={user} />;
+        return <AdminProfile user={user} onUserUpdate={onUserUpdate} />;
       default:
         return <AdminDashboard user={user} />;
     }

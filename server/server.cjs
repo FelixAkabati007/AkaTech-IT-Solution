@@ -21,6 +21,10 @@ const {
 } = require("./emailService.cjs");
 const { PROJECT_TYPES } = require("./constants.cjs");
 const {
+  isAdminRole,
+  isStaffRole,
+  isProjectManagerRole,
+  isFinanceRole,
   encrypt,
   decrypt,
   hashPassword,
@@ -78,10 +82,15 @@ const io = new Server(server, {
   },
 });
 
-// Heartbeat Mechanism
-setInterval(() => {
-  io.emit("heartbeat", { timestamp: Date.now() });
-}, 5000); // Send heartbeat every 5 seconds
+// Heartbeat Mechanism (only active when running server directly)
+if (require.main === module) {
+  const heartbeatInterval = setInterval(() => {
+    io.emit("heartbeat", { timestamp: Date.now() });
+  }, 5000);
+  if (typeof heartbeatInterval.unref === "function") {
+    heartbeatInterval.unref();
+  }
+}
 
 io.on("connection", (socket) => {
   console.log(`Client connected: ${socket.id}`);
@@ -99,6 +108,7 @@ if (!SECRET_KEY) {
 }
 
 // --- Middleware ---
+app.set("trust proxy", 1);
 app.use(
   helmet({
     crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
@@ -198,14 +208,125 @@ const authenticateToken = async (req, res, next) => {
   }
 };
 
-const authorizeAdmin = (req, res, next) => {
-  if (req.user && req.user.role === "admin") {
+const authorizeCheck = (predicate) => (req, res, next) => {
+  if (req.user && predicate(req.user.role)) {
     next();
   } else {
     res
       .status(403)
       .json({ error: "Forbidden", message: "Insufficient permissions" });
   }
+};
+
+const authorizeAdmin = authorizeCheck(isAdminRole);
+const authorizeStaff = authorizeCheck(isStaffRole);
+const authorizeProjectAccess = authorizeCheck(isProjectManagerRole);
+const authorizeFinanceAccess = authorizeCheck(isFinanceRole);
+
+const verifySignupEmailAccess = async (req, targetEmail) => {
+  const normalizedTarget = (targetEmail || "").trim().toLowerCase();
+  if (!normalizedTarget) {
+    return { ok: false, status: 400, error: "Email is required" };
+  }
+
+  const signupToken =
+    req.headers["x-signup-token"] ||
+    req.body?.signupToken ||
+    req.query?.signupToken ||
+    (req.headers["authorization"] &&
+      req.headers["authorization"].split(" ")[1]);
+
+  if (signupToken) {
+    try {
+      const decoded = jwt.verify(signupToken, SECRET_KEY);
+      if (
+        decoded.verified &&
+        (decoded.email || "").trim().toLowerCase() === normalizedTarget
+      ) {
+        return { ok: true, method: "signupToken" };
+      }
+      if (decoded.id) {
+        const user = await dal.getUserById(decoded.id);
+        if (
+          user &&
+          (user.email || "").trim().toLowerCase() === normalizedTarget
+        ) {
+          return { ok: true, method: "sessionToken", user };
+        }
+      }
+    } catch (err) {
+      // Fall through to cookie check
+    }
+  }
+
+  const sessionToken = req.cookies?.auth_token;
+  if (sessionToken) {
+    try {
+      const decoded = jwt.verify(sessionToken, SECRET_KEY);
+      const user = await dal.getUserById(decoded.id);
+      if (
+        user &&
+        (user.email || "").trim().toLowerCase() === normalizedTarget
+      ) {
+        return { ok: true, method: "cookie", user };
+      }
+    } catch (err) {
+      // Invalid cookie
+    }
+  }
+
+  return {
+    ok: false,
+    status: 401,
+    error: "Verification required for this email address",
+  };
+};
+
+const PLAN_PRICING_MAP = {
+  "Startup & Individual": 2500,
+  "Business & Company Growth": 6500,
+  "Online Business & Commerce": 12000,
+  "Startup Identity": 2500,
+  "Enterprise Growth": 6500,
+  "Premium Commerce": 12000,
+  Starter: 2000,
+  Professional: 5000,
+  Enterprise: 15000,
+  Basic: 1000,
+};
+
+const resolvePlanPrice = async (planName) => {
+  if (!planName || typeof planName !== "string") return 0;
+
+  if (Object.prototype.hasOwnProperty.call(PLAN_PRICING_MAP, planName)) {
+    return PLAN_PRICING_MAP[planName];
+  }
+
+  for (const [key, price] of Object.entries(PLAN_PRICING_MAP)) {
+    if (planName.includes(key)) {
+      return price;
+    }
+  }
+
+  let options = [];
+  try {
+    const setting = await dal.getSystemSetting("project_options");
+    if (setting && Array.isArray(setting.value)) {
+      options = setting.value;
+    }
+  } catch (e) {
+    options = PROJECT_TYPES;
+  }
+  if (options.length === 0) options = PROJECT_TYPES;
+
+  for (const cat of options) {
+    const item = cat.items?.find((i) => i.name === planName);
+    if (item && typeof item.price === "number") {
+      return item.price;
+    }
+  }
+
+  return 0;
 };
 
 // --- Payment Webhook (External Providers) ---
@@ -295,13 +416,13 @@ app.post("/api/webhooks/payment", async (req, res) => {
       let invoice;
 
       if (finalInvoiceId) {
-        const allInvoices = await dal.getInvoices();
+        const allInvoices = await dal.getAllInvoices();
         invoice = allInvoices.find(
           (inv) =>
             inv.id === finalInvoiceId || inv.referenceNumber === finalInvoiceId,
         );
       } else if (finalReference) {
-        const allInvoices = await dal.getInvoices();
+        const allInvoices = await dal.getAllInvoices();
         invoice = allInvoices.find(
           (inv) => inv.referenceNumber === finalReference,
         );
@@ -311,9 +432,7 @@ app.post("/api/webhooks/payment", async (req, res) => {
         if (invoice.status !== "Paid") {
           const updatedInvoice = await dal.updateInvoice(invoice.id, {
             status: "Paid",
-            paidAt: new Date(),
             updatedAt: new Date(),
-            paymentMethod: finalProvider || "webhook",
           });
 
           // Activate Subscription if applicable
@@ -389,13 +508,23 @@ app.post("/api/webhooks/payment", async (req, res) => {
 
 // --- Routes ---
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const googleClient = new OAuth2Client(
+  process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID,
+);
 
 // Google Auth (Unified for Signup and Login)
 
 app.post("/api/signup/verify-google", async (req, res) => {
   const { token } = req.body;
   if (!token) return res.status(400).json({ error: "Token required" });
+
+  const expectedClientId =
+    process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID;
+  if (process.env.NODE_ENV === "production" && !expectedClientId) {
+    return res
+      .status(503)
+      .json({ error: "Google authentication is not configured on the server" });
+  }
 
   try {
     let googleUser = {};
@@ -406,7 +535,7 @@ app.post("/api/signup/verify-google", async (req, res) => {
       try {
         const ticket = await googleClient.verifyIdToken({
           idToken: token,
-          audience: process.env.GOOGLE_CLIENT_ID,
+          audience: expectedClientId,
         });
         const payload = ticket.getPayload();
         googleUser = {
@@ -419,20 +548,19 @@ app.post("/api/signup/verify-google", async (req, res) => {
       } catch (verifyErr) {
         console.warn(
           "Local verifyIdToken failed (likely system clock skew/timezone difference), validating via Google tokeninfo API:",
-          verifyErr.message
+          verifyErr.message,
         );
         // Fallback to Google's official online validation endpoint (evaluated using Google server time)
         const tokenInfoRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`,
         );
         if (!tokenInfoRes.ok) {
           const errData = await tokenInfoRes.json().catch(() => ({}));
           throw new Error(
-            errData.error_description || errData.error || verifyErr.message
+            errData.error_description || errData.error || verifyErr.message,
           );
         }
         const payload = await tokenInfoRes.json();
-        const expectedClientId = process.env.GOOGLE_CLIENT_ID;
         if (
           expectedClientId &&
           payload.aud !== expectedClientId &&
@@ -457,7 +585,22 @@ app.post("/api/signup/verify-google", async (req, res) => {
         };
       }
     } else {
-      // Access Token
+      // Access Token: verify token audience + scope via tokeninfo before trusting profile
+      const tokenInfoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
+      );
+      if (!tokenInfoRes.ok) {
+        throw new Error("Invalid or expired Google access token");
+      }
+      const tokenInfo = await tokenInfoRes.json();
+      if (
+        expectedClientId &&
+        tokenInfo.aud !== expectedClientId &&
+        tokenInfo.azp !== expectedClientId
+      ) {
+        throw new Error("Token audience mismatch");
+      }
+
       const userInfoRes = await fetch(
         "https://www.googleapis.com/oauth2/v3/userinfo",
         {
@@ -468,18 +611,28 @@ app.post("/api/signup/verify-google", async (req, res) => {
         throw new Error("Failed to fetch user info with access token");
       const payload = await userInfoRes.json();
       googleUser = {
-        sub: payload.sub,
-        email: payload.email,
+        sub: payload.sub || tokenInfo.sub,
+        email: payload.email || tokenInfo.email,
         name: payload.name,
         picture: payload.picture,
-        email_verified: payload.email_verified, // UserInfo might not have this, but usually implied if we got it?
+        email_verified:
+          payload.email_verified === true ||
+          payload.email_verified === "true" ||
+          tokenInfo.email_verified === true ||
+          tokenInfo.email_verified === "true",
       };
     }
 
-    if (!googleUser.email)
+    if (!googleUser.email) {
       return res
         .status(400)
         .json({ error: "Email not found in Google profile" });
+    }
+    if (!googleUser.email_verified) {
+      return res
+        .status(401)
+        .json({ error: "Google email address is not verified" });
+    }
 
     // Special Admin Logic
     let role = "client";
@@ -607,7 +760,38 @@ app.post("/api/auth/change-password", authenticateToken, async (req, res) => {
   }
 });
 
-// 0.1 Get Current User (Session Persistence)
+// 0.1 Get Current Session (Anonymous-safe check returning 200 without 401 console errors)
+app.get("/api/auth/session", async (req, res) => {
+  const token =
+    req.cookies.auth_token ||
+    (req.headers["authorization"] &&
+      req.headers["authorization"].split(" ")[1]);
+
+  if (!token) {
+    return res.json({ authenticated: false, user: null });
+  }
+
+  try {
+    const decoded = jwt.verify(token, SECRET_KEY);
+    const user = await dal.getUserById(decoded.id);
+    if (!user) {
+      return res.json({ authenticated: false, user: null });
+    }
+    const { passwordHash, ...safeUser } = user;
+    return res.json({
+      authenticated: true,
+      user: { ...safeUser, hasPassword: !!passwordHash },
+    });
+  } catch (err) {
+    if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+      return res.json({ authenticated: false, user: null });
+    }
+    console.error("Session Check Error:", err);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+// 0.1b Get Current User (Strict Session Endpoint)
 app.get("/api/auth/me", authenticateToken, async (req, res) => {
   const user = await dal.getUserById(req.user.id);
   if (!user) {
@@ -615,6 +799,46 @@ app.get("/api/auth/me", authenticateToken, async (req, res) => {
   }
   const { passwordHash, ...safeUser } = user;
   res.json({ user: { ...safeUser, hasPassword: !!passwordHash } });
+});
+
+// 0.1b Update Own Profile
+app.patch("/api/auth/profile", authenticateToken, async (req, res) => {
+  const { name, phone, company, avatarUrl } = req.body;
+  try {
+    const updates = {};
+    if (name !== undefined) updates.name = xss(String(name));
+    if (phone !== undefined) updates.phone = xss(String(phone));
+    if (company !== undefined) updates.company = xss(String(company));
+    if (avatarUrl !== undefined) {
+      if (
+        avatarUrl === null ||
+        avatarUrl === "" ||
+        String(avatarUrl).startsWith("https://") ||
+        String(avatarUrl).startsWith("http://") ||
+        String(avatarUrl).startsWith("data:image/") ||
+        String(avatarUrl).startsWith("/")
+      ) {
+        updates.avatarUrl = avatarUrl;
+      } else {
+        return res.status(400).json({ error: "Invalid avatar URL" });
+      }
+    }
+
+    const updatedUser = await dal.updateUser(req.user.id, updates);
+    if (!updatedUser) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    await logAudit("UPDATE_PROFILE", req.user.id, {
+      fields: Object.keys(updates),
+    });
+
+    const { passwordHash, ...safeUser } = updatedUser;
+    res.json({ user: { ...safeUser, hasPassword: !!passwordHash } });
+  } catch (error) {
+    console.error("Update Profile Error:", error);
+    res.status(500).json({ error: "Failed to update profile" });
+  }
 });
 
 // 0.2 Register User (Email/Password)
@@ -649,7 +873,7 @@ app.post("/api/auth/register", async (req, res) => {
     }
   }
 
-  const isAdminRequest = actingUser?.role === "admin";
+  const isAdminRequest = isAdminRole(actingUser?.role);
   const hashedPassword = await hashPassword(password);
 
   const newUser = await dal.createUser({
@@ -687,14 +911,88 @@ app.get("/api/users", authenticateToken, authorizeAdmin, async (req, res) => {
   res.json(safeUsers);
 });
 
-app.get(
-  "/api/admin/clients",
+// 0.4 Update User (Admin)
+app.put(
+  "/api/users/:id",
   authenticateToken,
   authorizeAdmin,
   async (req, res) => {
+    const { id } = req.params;
+    const { name, email, role } = req.body;
     try {
-      const clients = await dal.getClients();
-      const safeClients = clients.map(({ passwordHash, ...client }) => client);
+      const existing = await dal.getUserById(id);
+      if (!existing) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      if (email && email !== existing.email) {
+        const conflict = await dal.getUserByEmail(email);
+        if (conflict && conflict.id !== id) {
+          return res
+            .status(400)
+            .json({ error: "Another user already uses this email" });
+        }
+      }
+
+      const updates = {};
+      if (name !== undefined) updates.name = xss(String(name));
+      if (email !== undefined) updates.email = xss(String(email));
+      if (role !== undefined) updates.role = resolveRequestedRole(role, true);
+
+      const updatedUser = await dal.updateUser(id, updates);
+      await logAudit("UPDATE_USER", req.user.id, {
+        targetUserId: id,
+        fields: Object.keys(updates),
+      });
+
+      const { passwordHash, ...safeUser } = updatedUser;
+      res.json({ user: safeUser });
+    } catch (error) {
+      console.error("Update User Error:", error);
+      res.status(500).json({ error: "Failed to update user" });
+    }
+  },
+);
+
+// 0.5 Delete User (Admin)
+app.delete(
+  "/api/users/:id",
+  authenticateToken,
+  authorizeAdmin,
+  async (req, res) => {
+    const { id } = req.params;
+    if (id === req.user.id) {
+      return res
+        .status(400)
+        .json({ error: "Cannot delete your own admin account" });
+    }
+    try {
+      const deleted = await dal.deleteUser(id);
+      if (!deleted) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      await logAudit("DELETE_USER", req.user.id, {
+        targetUserId: id,
+        email: deleted.email,
+      });
+      res.json({ message: "User deleted successfully" });
+    } catch (error) {
+      console.error("Delete User Error:", error);
+      res.status(500).json({ error: "Failed to delete user" });
+    }
+  },
+);
+
+app.get(
+  "/api/admin/clients",
+  authenticateToken,
+  authorizeStaff,
+  async (req, res) => {
+    try {
+      const users = isAdminRole(req.user.role)
+        ? await dal.getAllUsers()
+        : await dal.getClients();
+      const safeClients = users.map(({ passwordHash, ...client }) => client);
       res.json(safeClients);
     } catch (error) {
       console.error("Get Clients Error:", error);
@@ -707,11 +1005,15 @@ app.get(
 app.get(
   "/api/admin/projects",
   authenticateToken,
-  authorizeAdmin,
+  authorizeProjectAccess,
   async (req, res) => {
     try {
       const projects = await dal.getAllProjects();
-      res.json(projects);
+      const decryptedProjects = projects.map((p) => ({
+        ...p,
+        notes: p.notes ? decrypt(p.notes) : "",
+      }));
+      res.json(decryptedProjects);
     } catch (error) {
       console.error("Get Projects Error:", error);
       res.status(500).json({ error: "Failed to fetch projects" });
@@ -722,20 +1024,23 @@ app.get(
 app.post(
   "/api/admin/projects",
   authenticateToken,
-  authorizeAdmin,
+  authorizeProjectAccess,
   async (req, res) => {
     const { title, clientId, description, status } = req.body;
     if (!title || !clientId) {
       return res.status(400).json({ error: "Title and Client are required" });
     }
     try {
+      const client = await dal.getUserById(clientId).catch(() => null);
+      const cleanNotes = description ? xss(description) : "";
       const newProject = await dal.createProject({
-        name: title,
+        name: xss(title),
         userId: clientId,
-        notes: description,
+        email: client?.email || null,
+        notes: cleanNotes ? encrypt(cleanNotes) : "",
         status: status || "pending",
       });
-      res.status(201).json(newProject);
+      res.status(201).json({ ...newProject, notes: cleanNotes });
     } catch (error) {
       console.error("Create Project Error:", error);
       res.status(500).json({ error: "Failed to create project" });
@@ -746,18 +1051,28 @@ app.post(
 app.put(
   "/api/admin/projects/:id",
   authenticateToken,
-  authorizeAdmin,
+  authorizeProjectAccess,
   async (req, res) => {
     const { id } = req.params;
     const { title, clientId, description, status } = req.body;
     try {
-      const updatedProject = await dal.updateProject(id, {
-        name: title,
+      const cleanNotes = description !== undefined ? xss(description) : undefined;
+      const updates = {
+        name: title !== undefined ? xss(title) : undefined,
         userId: clientId,
-        notes: description,
         status: status,
+      };
+      if (cleanNotes !== undefined) {
+        updates.notes = cleanNotes ? encrypt(cleanNotes) : "";
+      }
+      const updatedProject = await dal.updateProject(id, updates);
+      if (!updatedProject) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+      res.json({
+        ...updatedProject,
+        notes: updatedProject.notes ? decrypt(updatedProject.notes) : "",
       });
-      res.json(updatedProject);
     } catch (error) {
       console.error("Update Project Error:", error);
       res.status(500).json({ error: "Failed to update project" });
@@ -768,7 +1083,7 @@ app.put(
 app.delete(
   "/api/admin/projects/:id",
   authenticateToken,
-  authorizeAdmin,
+  authorizeProjectAccess,
   async (req, res) => {
     const { id } = req.params;
     try {
@@ -851,54 +1166,103 @@ app.post("/api/projects", async (req, res) => {
   res.status(201).json({ message: "Project request received." });
 });
 
-// 1g. Invoice Request Submission
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const findInvoiceByIdOrRef = async (idOrRef) => {
+  if (!idOrRef) return null;
+  if (UUID_REGEX.test(idOrRef)) {
+    return dal.getInvoiceById(idOrRef);
+  }
+  return dal.getInvoiceByReference(idOrRef);
+};
+
+// 1g. Invoice Generation (Unified for Itemized & Plan-based Flows)
 app.post(
   "/api/invoices/generate",
   authenticateToken,
-  authorizeAdmin,
+  authorizeFinanceAccess,
   async (req, res) => {
-    const { userId, items, dueDate, amount, description, pdfBase64 } = req.body;
+    const {
+      userId,
+      projectId,
+      plan,
+      items,
+      dueDate,
+      amount,
+      description,
+      pdfBase64,
+    } = req.body;
 
-    if (!userId || !amount || !items || items.length === 0) {
+    const hasItems = Array.isArray(items) && items.length > 0;
+    let resolvedAmount = amount;
+    if (
+      (resolvedAmount === undefined || resolvedAmount === null || resolvedAmount === "") &&
+      plan
+    ) {
+      const planPrice = await resolvePlanPrice(plan);
+      if (planPrice > 0) {
+        resolvedAmount = planPrice;
+      }
+    }
+
+    if (!userId || (!hasItems && !plan) || resolvedAmount === undefined || resolvedAmount === null || resolvedAmount === "") {
       return res
         .status(400)
         .json({ error: "Missing required invoice details" });
     }
 
+    const numericAmount = parseFloat(resolvedAmount);
+    if (Number.isNaN(numericAmount) || numericAmount < 0) {
+      return res.status(400).json({ error: "Invalid invoice amount" });
+    }
+
     try {
-      // 1. Create Invoice Record
-      const referenceNumber = `INV-${Date.now()}-${Math.floor(
-        Math.random() * 1000,
-      )}`;
+      const referenceNumber = `INV-${Date.now()}-${crypto
+        .randomBytes(2)
+        .toString("hex")
+        .toUpperCase()}`;
+
+      const finalDescription =
+        description ||
+        (plan ? `Initial invoice for ${plan}` : "Invoice for services");
+
+      const invoiceItems = hasItems
+        ? items
+        : [
+            {
+              description: `${plan} Subscription`,
+              quantity: 1,
+              amount: numericAmount,
+            },
+          ];
+
       const newInvoice = await dal.createInvoice({
         userId,
+        projectId: projectId || null,
         referenceNumber,
-        amount: amount.toString(), // Ensure string
+        amount: numericAmount.toString(),
         dueDate: dueDate
           ? new Date(dueDate)
-          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Default 7 days
-        description: description
-          ? encrypt(description)
-          : encrypt("Invoice for services"),
-        items: items, // jsonb
+          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        description: encrypt(finalDescription),
+        items: invoiceItems,
         status: "Sent",
       });
 
-      // 2. Send Email
       const user = await dal.getUserById(userId);
       if (user && pdfBase64) {
         const pdfBuffer = Buffer.from(pdfBase64, "base64");
         await sendInvoiceEmail(user.email, newInvoice, pdfBuffer);
       }
 
-      // 3. Log Audit
-      await logAudit("GENERATE_INVOICE", req.user.id, {
+      await logAudit("GENERATE_INVOICE", req.user.id || req.user.email, {
         invoiceId: newInvoice.id,
         referenceNumber,
         userId,
+        projectId: projectId || null,
       });
 
-      // 4. Notify Client (Real-time)
       io.emit("invoice_generated", newInvoice);
 
       res.status(201).json(newInvoice);
@@ -916,7 +1280,6 @@ app.post("/api/invoices/request", authenticateToken, async (req, res) => {
     return res.status(400).json({ error: "Message/Description is required." });
   }
 
-  // Generate Reference Number
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const randomSuffix = crypto.randomBytes(2).toString("hex").toUpperCase();
   const referenceNumber = `REQ-${dateStr}-${randomSuffix}`;
@@ -926,10 +1289,10 @@ app.post("/api/invoices/request", authenticateToken, async (req, res) => {
       referenceNumber,
       userId: req.user.id,
       projectId: projectId || null,
-      amount: amount ? amount.toString() : "0.00", // Use provided amount or default
+      amount: amount ? amount.toString() : "0.00",
       status: "requested",
       description: encrypt(xss(message)),
-      dueDate: null, // Admin sets this
+      dueDate: null,
     });
 
     await logAudit("INVOICE_REQUEST", req.user.id, {
@@ -937,14 +1300,12 @@ app.post("/api/invoices/request", authenticateToken, async (req, res) => {
       projectId,
     });
 
-    // Notify Admin
     io.emit("new_invoice_request", {
       ...newInvoice,
       description: message,
       user: { name: req.user.name, email: req.user.email },
     });
 
-    // Create DB Notification for Admin
     await dal.createNotification({
       userId: null,
       target: "admin",
@@ -963,7 +1324,7 @@ app.post("/api/invoices/request", authenticateToken, async (req, res) => {
   }
 });
 
-// 1q. Signup Complete (Finalize & Generate Invoice)
+// 1q. Signup Complete (Finalize & Generate Invoice - requires verified signupToken or matching session)
 app.post("/api/signup/complete", async (req, res) => {
   const { email, finalData } = req.body;
 
@@ -971,76 +1332,61 @@ app.post("/api/signup/complete", async (req, res) => {
     return res.status(400).json({ error: "Missing required data" });
   }
 
+  const authCheck = await verifySignupEmailAccess(req, email);
+  if (!authCheck.ok) {
+    return res.status(authCheck.status).json({ error: authCheck.error });
+  }
+
   try {
     let user = await dal.getUserByEmail(email);
 
     if (!user) {
-      // Should have been created by verify-google, but handle fallback
       user = await dal.createUser({
         email: xss(email),
-        name: xss(finalData.name),
-        phone: xss(finalData.phone),
-        company: xss(finalData.companyName),
+        name: xss(finalData.name || ""),
+        phone: xss(finalData.phone || ""),
+        company: xss(finalData.companyName || ""),
         role: "client",
-        accountType: "google", // Assuming mostly google for now
+        accountType: "google",
       });
     } else {
-      // Update details
       const updates = {};
       if (finalData.name) updates.name = xss(finalData.name);
       if (finalData.phone) updates.phone = xss(finalData.phone);
       if (finalData.companyName) updates.company = xss(finalData.companyName);
 
       if (Object.keys(updates).length > 0) {
-        await dal.updateUser(user.id, updates);
+        user = (await dal.updateUser(user.id, updates)) || user;
       }
     }
 
     // Handle Package Selection -> Subscription & Invoice
     if (finalData.selectedPackage) {
-      const pkgName = finalData.selectedPackage;
-      // Find package price/details (Mock data source or DAL)
-      // Assuming we have access to PRICING_PACKAGES structure or similar
-      // For now, we'll map common names or rely on passed price if secure (not secure),
-      // better to look up.
-      // We can use PROJECT_TYPES or hardcode standard packages for this demo.
+      const planName = finalData.selectedPackage;
+      const resolvedPrice = await resolvePlanPrice(planName);
+      const price = resolvedPrice > 0 ? resolvedPrice : 1000;
 
-      let price = 0;
-      let planName = pkgName;
-
-      // Simple lookup based on common names in the app
-      if (pkgName.includes("Starter")) price = 2000;
-      else if (pkgName.includes("Professional")) price = 5000;
-      else if (pkgName.includes("Enterprise")) price = 15000;
-      else if (pkgName.includes("Basic")) price = 1000;
-
-      // If price is 0, maybe try to match from PROJECT_TYPES if available in server context
-      // Or just default to a "Custom" amount
-      if (price === 0) price = 1000; // Default fallback
-
-      // 1. Create Subscription
-      const newSub = await dal.createSubscription({
+      await dal.createSubscription({
         userId: user.id,
         userName: user.name,
         userEmail: user.email,
         plan: planName,
         status: "pending",
-        startDate: null, // Starts when paid
+        startDate: null,
         endDate: null,
-        amount: price,
+        amount: price.toString(),
       });
 
-      // 2. Create Invoice
       const referenceNumber = `INV-${Date.now()}-${Math.floor(
         Math.random() * 1000,
       )}`;
       const newInvoice = await dal.createInvoice({
         userId: user.id,
         referenceNumber,
-        projectId: null, // Linked to subscription implicitly or add subscriptionId if schema supports
+        projectId: null,
         amount: price.toString(),
-        status: "Sent", // Unpaid
-        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+        status: "Sent",
+        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         description: encrypt(`Initial Invoice for ${planName} Package`),
         items: [
           {
@@ -1051,7 +1397,6 @@ app.post("/api/signup/complete", async (req, res) => {
         ],
       });
 
-      // Notify User
       await dal.createNotification({
         userId: user.id,
         target: "user",
@@ -1060,11 +1405,9 @@ app.post("/api/signup/complete", async (req, res) => {
         readBy: [],
       });
 
-      // Real-time
       io.emit("invoice_generated", newInvoice);
     }
 
-    // Generate Token
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
       SECRET_KEY,
@@ -1099,22 +1442,20 @@ app.get("/api/client/invoices", authenticateToken, async (req, res) => {
 app.delete("/api/client/invoices/:id", authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const invoice = await dal.getInvoiceById(id);
+    const invoice = await findInvoiceByIdOrRef(id);
     if (!invoice) return res.status(404).json({ error: "Invoice not found" });
 
-    // Verify ownership
     if (invoice.userId !== req.user.id) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
-    // Only allow deleting "requested" status (case insensitive just in case)
-    if (invoice.status.toLowerCase() !== "requested") {
+    if ((invoice.status || "").toLowerCase() !== "requested") {
       return res
         .status(400)
         .json({ error: "Can only delete requested invoices." });
     }
 
-    await dal.deleteInvoice(id);
+    await dal.deleteInvoice(invoice.id);
     res.json({ message: "Invoice request deleted successfully" });
   } catch (error) {
     console.error("Delete Client Invoice Error:", error);
@@ -1128,14 +1469,14 @@ app.patch("/api/client/invoices/:id", authenticateToken, async (req, res) => {
     const { id } = req.params;
     const { message, projectId } = req.body;
 
-    const invoice = await dal.getInvoiceById(id);
+    const invoice = await findInvoiceByIdOrRef(id);
     if (!invoice) return res.status(404).json({ error: "Invoice not found" });
 
     if (invoice.userId !== req.user.id) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
-    if (invoice.status.toLowerCase() !== "requested") {
+    if ((invoice.status || "").toLowerCase() !== "requested") {
       return res
         .status(400)
         .json({ error: "Can only edit requested invoices." });
@@ -1143,10 +1484,13 @@ app.patch("/api/client/invoices/:id", authenticateToken, async (req, res) => {
 
     const updates = {};
     if (message) updates.description = encrypt(xss(message));
-    if (projectId) updates.projectId = projectId;
+    if (projectId !== undefined) updates.projectId = projectId;
 
-    const updatedInvoice = await dal.updateInvoice(id, updates);
-    res.json({ ...updatedInvoice, description: message });
+    const updatedInvoice = await dal.updateInvoice(invoice.id, updates);
+    res.json({
+      ...updatedInvoice,
+      description: message || decrypt(updatedInvoice.description || ""),
+    });
   } catch (error) {
     console.error("Update Client Invoice Error:", error);
     res.status(500).json({ error: "Failed to update invoice request." });
@@ -1162,42 +1506,53 @@ app.post(
       const { id } = req.params;
       const { method, reference, details } = req.body; // method: 'card', 'momo', 'bank'
 
-      const invoice = await dal.getInvoiceById(id);
+      const invoice = await findInvoiceByIdOrRef(id);
       if (!invoice) return res.status(404).json({ error: "Invoice not found" });
 
-      // Verify ownership
       if (invoice.userId !== req.user.id) {
         return res.status(403).json({ error: "Unauthorized" });
       }
 
-      // Prevent payment for Requested invoices
-      if (invoice.status === "Requested" || invoice.status === "requested") {
+      const currentStatus = (invoice.status || "").toLowerCase();
+      if (currentStatus === "requested" || currentStatus === "draft") {
         return res
           .status(400)
           .json({ error: "Invoice must be approved by admin before payment." });
       }
-
-      let newStatus = "Paid"; // Default for Card
-      let paymentNote = "";
-
-      if (method === "momo" || method === "bank") {
-        // For manual methods, we might want to set it to "Processing" or keep "Paid" if we trust the user for this demo
-        // "auto-update invoice status on approval" -> implies we might need an approval step?
-        // For now, let's set to "Paid" to demonstrate the flow completion, or "Pending Verification"
-        // Given the prompt "auto-update invoice status on approval", maybe it means "When admin approves".
-        // But usually "Payment Processing" task implies handling the payment itself.
-        // I'll set it to "Paid" for simplicity and immediate feedback, but add a note.
-        newStatus = "Paid";
-        paymentNote = `Paid via ${method.toUpperCase()}. Ref: ${
-          reference || "N/A"
-        }`;
-      } else {
-        paymentNote = `Paid via Card. Details: ${JSON.stringify(
-          details || {},
-        )}`;
+      if (currentStatus === "paid") {
+        return res.status(400).json({ error: "Invoice is already paid." });
+      }
+      if (currentStatus === "cancelled") {
+        return res
+          .status(400)
+          .json({ error: "Cancelled invoices cannot be paid." });
       }
 
-      // Append payment note to description (encrypted)
+      if (!["card", "momo", "bank"].includes(method)) {
+        return res.status(400).json({ error: "Unsupported payment method." });
+      }
+
+      let paymentNote = "";
+      if (method === "momo" || method === "bank") {
+        if (!reference || String(reference).trim().length < 5) {
+          return res
+            .status(400)
+            .json({ error: "Valid payment reference is required." });
+        }
+        paymentNote = `Paid via ${method.toUpperCase()}. Ref: ${xss(
+          String(reference).trim(),
+        )}`;
+      } else {
+        if (!details?.last4 || !details?.expiry) {
+          return res
+            .status(400)
+            .json({ error: "Valid card token/summary details are required." });
+        }
+        paymentNote = `Paid via Card (**** ${xss(
+          String(details.last4),
+        )}, exp ${xss(String(details.expiry))})`;
+      }
+
       const currentDesc = invoice.description
         ? decrypt(invoice.description)
         : "";
@@ -1205,38 +1560,30 @@ app.post(
         ? `${currentDesc} | ${paymentNote}`
         : paymentNote;
 
-      const updatedInvoice = await dal.updateInvoice(id, {
-        status: newStatus,
+      const updatedInvoice = await dal.updateInvoice(invoice.id, {
+        status: "Paid",
         description: encrypt(newDesc),
         updatedAt: new Date(),
-        paidAt: new Date(), // Mark paid time
-        paymentMethod: method,
       });
 
       // Activate Subscription if Invoice is Paid
-      if (newStatus === "Paid") {
-        const subscriptions = await dal.getSubscriptionsByUserId(req.user.id);
-        // Activate the most recent pending subscription
-        // Ideally, we link invoice to subscription via projectId or a new field, but for now:
-        const pendingSub = subscriptions.find((s) => s.status === "pending");
-        if (pendingSub) {
-          await dal.updateSubscription(pendingSub.id, {
-            status: "active",
-            startDate: new Date(),
-          });
+      const subscriptions = await dal.getSubscriptionsByUserId(req.user.id);
+      const pendingSub = subscriptions.find((s) => s.status === "pending");
+      if (pendingSub) {
+        await dal.updateSubscription(pendingSub.id, {
+          status: "active",
+          startDate: new Date(),
+        });
 
-          // Create Notification
-          await dal.createNotification({
-            userId: req.user.id,
-            target: "user",
-            title: "Subscription Activated",
-            message: `Your subscription to ${pendingSub.plan} is now active.`,
-            readBy: [],
-          });
-        }
+        await dal.createNotification({
+          userId: req.user.id,
+          target: "user",
+          title: "Subscription Activated",
+          message: `Your subscription to ${pendingSub.plan} is now active.`,
+          readBy: [],
+        });
       }
 
-      // Notify Admin
       io.emit("invoice_paid", {
         ...updatedInvoice,
         description: newDesc,
@@ -1244,10 +1591,10 @@ app.post(
       });
 
       await logAudit("INVOICE_PAID", req.user.id, {
-        invoiceId: id,
+        invoiceId: invoice.id,
         amount: invoice.amount,
         method,
-        reference,
+        reference: reference || null,
       });
 
       res.json({
@@ -1262,132 +1609,172 @@ app.post(
 );
 
 // 1i. Get Admin Invoices
-app.get("/api/admin/invoices", authenticateToken, async (req, res) => {
-  if (req.user.role !== "admin") {
-    return res.status(403).json({ error: "Unauthorized" });
-  }
-  try {
-    const invoices = await dal.getAllInvoices();
-    const decryptedInvoices = invoices.map((inv) => ({
-      ...inv,
-      description: inv.description ? decrypt(inv.description) : "",
-    }));
-    res.json(decryptedInvoices);
-  } catch (error) {
-    console.error("Get Admin Invoices Error:", error);
-    res.status(500).json({ error: "Failed to fetch invoices." });
-  }
-});
+app.get(
+  "/api/admin/invoices",
+  authenticateToken,
+  authorizeFinanceAccess,
+  async (req, res) => {
+    try {
+      const invoices = await dal.getAllInvoices();
+      const decryptedInvoices = invoices.map((inv) => ({
+        ...inv,
+        description: inv.description ? decrypt(inv.description) : "",
+      }));
+      res.json(decryptedInvoices);
+    } catch (error) {
+      console.error("Get Admin Invoices Error:", error);
+      res.status(500).json({ error: "Failed to fetch invoices." });
+    }
+  },
+);
 
 // 1j. Create Admin Invoice
-app.post("/api/admin/invoices", authenticateToken, async (req, res) => {
-  if (req.user.role !== "admin")
-    return res.status(403).json({ error: "Unauthorized" });
-  try {
-    const { projectId, amount, dueDate, description, status } = req.body;
+app.post(
+  "/api/admin/invoices",
+  authenticateToken,
+  authorizeFinanceAccess,
+  async (req, res) => {
+    try {
+      const { projectId, userId, amount, dueDate, description, status } =
+        req.body;
 
-    // Find project to get user ID
-    // We don't have getProjectById in DAL exported directly?
-    // dal.getAllProjects() is there.
-    // Or we can just store without userId if nullable?
-    // Schema says userId references users.id. It doesn't say notNull(). So nullable.
+      if (amount === undefined || amount === null || amount === "") {
+        return res.status(400).json({ error: "Amount is required" });
+      }
 
-    const referenceNumber = `INV-${Date.now()}`;
+      let resolvedUserId = userId || null;
+      if (!resolvedUserId && projectId && UUID_REGEX.test(projectId)) {
+        const project = await dal.getProjectById(projectId);
+        if (project?.userId) {
+          resolvedUserId = project.userId;
+        }
+      }
 
-    const newInvoice = await dal.createInvoice({
-      referenceNumber,
-      projectId: projectId || null,
-      amount: amount.toString(),
-      status: status || "Sent",
-      dueDate: dueDate ? new Date(dueDate) : null,
-      description: description ? encrypt(description) : "",
-    });
+      const referenceNumber = `INV-${Date.now()}`;
 
-    await logAudit("CREATE_INVOICE", req.user.username, {
-      invoiceId: newInvoice.id || newInvoice.referenceNumber,
-    });
+      const newInvoice = await dal.createInvoice({
+        referenceNumber,
+        userId: resolvedUserId,
+        projectId: projectId || null,
+        amount: amount.toString(),
+        status: status || "Sent",
+        dueDate: dueDate ? new Date(dueDate) : null,
+        description: description ? encrypt(description) : "",
+      });
 
-    // Notify user if project/user linked? (Optional for now)
-    io.emit("invoice_created", newInvoice);
+      await logAudit("CREATE_INVOICE", req.user.id || req.user.email, {
+        invoiceId: newInvoice.id || newInvoice.referenceNumber,
+        userId: resolvedUserId,
+      });
 
-    res.status(201).json(newInvoice);
-  } catch (error) {
-    console.error("Create Invoice Error:", error);
-    res.status(500).json({ error: "Failed to create invoice" });
-  }
-});
+      io.emit("invoice_created", newInvoice);
+
+      res.status(201).json({
+        ...newInvoice,
+        description: description || "",
+      });
+    } catch (error) {
+      console.error("Create Invoice Error:", error);
+      res.status(500).json({ error: "Failed to create invoice" });
+    }
+  },
+);
 
 // 1k. Update Admin Invoice
-app.patch("/api/admin/invoices/:id", authenticateToken, async (req, res) => {
-  if (req.user.role !== "admin")
-    return res.status(403).json({ error: "Unauthorized" });
-  try {
-    const { id } = req.params;
-    const updates = req.body;
+app.patch(
+  "/api/admin/invoices/:id",
+  authenticateToken,
+  authorizeFinanceAccess,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const updates = req.body;
 
-    const safeUpdates = {};
-    if (updates.amount !== undefined) safeUpdates.amount = updates.amount;
-    if (updates.status !== undefined) safeUpdates.status = updates.status;
-    if (updates.projectId !== undefined)
-      safeUpdates.projectId = updates.projectId;
-    if (updates.items !== undefined) safeUpdates.items = updates.items;
-
-    if (updates.description) {
-      safeUpdates.description = encrypt(updates.description);
-    }
-
-    if (updates.dueDate) {
-      const date = new Date(updates.dueDate);
-      if (!isNaN(date.getTime())) {
-        safeUpdates.dueDate = date;
+      const safeUpdates = {};
+      if (updates.amount !== undefined)
+        safeUpdates.amount = updates.amount.toString();
+      if (updates.status !== undefined) safeUpdates.status = updates.status;
+      if (updates.projectId !== undefined) {
+        safeUpdates.projectId = updates.projectId;
+        if (updates.projectId && UUID_REGEX.test(updates.projectId)) {
+          const project = await dal.getProjectById(updates.projectId);
+          if (project?.userId) safeUpdates.userId = project.userId;
+        }
       }
-    } else if (updates.dueDate === null || updates.dueDate === "") {
-      safeUpdates.dueDate = null;
+      if (updates.items !== undefined) safeUpdates.items = updates.items;
+
+      if (updates.description !== undefined) {
+        safeUpdates.description = updates.description
+          ? encrypt(updates.description)
+          : "";
+      }
+
+      if (updates.dueDate) {
+        const date = new Date(updates.dueDate);
+        if (!isNaN(date.getTime())) {
+          safeUpdates.dueDate = date;
+        }
+      } else if (updates.dueDate === null || updates.dueDate === "") {
+        safeUpdates.dueDate = null;
+      }
+
+      const updatedInvoice = await dal.updateInvoice(id, safeUpdates);
+      if (!updatedInvoice) {
+        return res.status(404).json({ error: "Invoice not found" });
+      }
+
+      await logAudit("UPDATE_INVOICE", req.user.id || req.user.email, {
+        invoiceId: id,
+        changes: Object.keys(safeUpdates).join(", "),
+      });
+
+      io.emit("invoice_updated", updatedInvoice);
+      res.json({
+        ...updatedInvoice,
+        description: updatedInvoice.description
+          ? decrypt(updatedInvoice.description)
+          : "",
+      });
+    } catch (error) {
+      console.error("Update Invoice Error:", error);
+      res.status(500).json({ error: "Failed to update invoice" });
     }
-
-    const updatedInvoice = await dal.updateInvoice(id, safeUpdates);
-
-    await logAudit("UPDATE_INVOICE", req.user.username, {
-      invoiceId: id,
-      changes: Object.keys(safeUpdates).join(", "),
-    });
-
-    io.emit("invoice_updated", updatedInvoice);
-    res.json(updatedInvoice);
-  } catch (error) {
-    console.error("Update Invoice Error:", error);
-    res.status(500).json({ error: "Failed to update invoice" });
-  }
-});
+  },
+);
 
 // 1l. Delete Admin Invoice
-app.delete("/api/admin/invoices/:id", authenticateToken, async (req, res) => {
-  if (req.user.role !== "admin")
-    return res.status(403).json({ error: "Unauthorized" });
-  try {
-    const { id } = req.params;
+app.delete(
+  "/api/admin/invoices/:id",
+  authenticateToken,
+  authorizeFinanceAccess,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
 
-    const invoice = await dal.getInvoiceById(id);
-    if (!invoice) return res.status(404).json({ error: "Invoice not found" });
+      const invoice = await dal.getInvoiceById(id);
+      if (!invoice) return res.status(404).json({ error: "Invoice not found" });
 
-    if (invoice.status === "Paid" || invoice.status === "paid") {
-      return res.status(400).json({ error: "Cannot delete a paid invoice" });
+      if (invoice.status === "Paid" || invoice.status === "paid") {
+        return res.status(400).json({ error: "Cannot delete a paid invoice" });
+      }
+
+      await dal.deleteInvoice(id);
+      await logAudit("DELETE_INVOICE", req.user.id || req.user.email, {
+        invoiceId: id,
+      });
+      res.json({ message: "Invoice deleted" });
+    } catch (error) {
+      console.error("Delete Invoice Error:", error);
+      res.status(500).json({ error: "Failed to delete invoice" });
     }
-
-    await dal.deleteInvoice(id);
-    await logAudit("DELETE_INVOICE", req.user.username, { invoiceId: id });
-    res.json({ message: "Invoice deleted" });
-  } catch (error) {
-    console.error("Delete Invoice Error:", error);
-    res.status(500).json({ error: "Failed to delete invoice" });
-  }
-});
+  },
+);
 
 // 1n. Admin Dashboard Stats
 app.get(
   "/api/admin/stats",
   authenticateToken,
-  authorizeAdmin,
+  authorizeStaff,
   async (req, res) => {
     try {
       const stats = await dal.getDashboardStats();
@@ -1405,7 +1792,7 @@ const os = require("os");
 app.get(
   "/api/admin/system-health",
   authenticateToken,
-  authorizeAdmin,
+  authorizeStaff,
   async (req, res) => {
     try {
       const dbHealth = await dal.getSystemHealth();
@@ -1415,13 +1802,10 @@ app.get(
       const totalMem = os.totalmem();
       const memUsage = Math.round(((totalMem - freeMem) / totalMem) * 100);
 
-      // Load Avg (1, 5, 15 min) - Normalize to percentage for single core (rough estimate)
-      // On Windows loadavg is often [0,0,0], so fallback to a random "activity" based metric if 0
       const cpus = os.cpus().length;
       const loadAvg = os.loadavg()[0];
       const loadPercentage = Math.min(Math.round((loadAvg / cpus) * 100), 100);
 
-      // Fallback for Windows if load is 0 (just to show activity in demo)
       const displayLoad =
         loadPercentage === 0
           ? Math.floor(Math.random() * 20) + 5
@@ -1444,35 +1828,41 @@ app.get(
 );
 
 // 1m. Get Audit Logs
-app.get("/api/admin/audit-logs", authenticateToken, async (req, res) => {
-  if (req.user.role !== "admin")
-    return res.status(403).json({ error: "Unauthorized" });
-  try {
-    const logs = await dal.getAllAuditLogs();
-    res.json(logs);
-  } catch (error) {
-    console.error("Get Audit Logs Error:", error);
-    res.status(500).json({ error: "Failed to fetch audit logs." });
-  }
-});
+app.get(
+  "/api/admin/audit-logs",
+  authenticateToken,
+  authorizeAdmin,
+  async (req, res) => {
+    try {
+      const logs = await dal.getAllAuditLogs();
+      res.json(logs);
+    } catch (error) {
+      console.error("Get Audit Logs Error:", error);
+      res.status(500).json({ error: "Failed to fetch audit logs." });
+    }
+  },
+);
 
-// 1c. Support Ticket Submission
-app.post("/api/tickets", async (req, res) => {
-  const { subject, message, priority, userEmail, userName } = req.body;
+// 1c. Support Ticket Submission (Authenticated)
+app.post("/api/tickets", authenticateToken, async (req, res) => {
+  const { subject, message, priority } = req.body;
 
-  if (!subject || !message || !userEmail) {
+  if (!subject || !message) {
     return res
       .status(400)
-      .json({ error: "Subject, message, and email are required." });
+      .json({ error: "Subject and message are required." });
   }
 
+  const senderEmail = req.user.email;
+  const senderName = req.user.name || "User";
+
   const newTicket = await dal.createTicket({
-    userId: null,
+    userId: req.user.id,
     subject: xss(subject),
     message: encrypt(xss(message)),
     priority: xss(priority || "medium"),
-    userEmail: xss(userEmail),
-    userName: xss(userName || "User"),
+    userEmail: senderEmail,
+    userName: xss(senderName),
     status: "open",
     responses: [],
   });
@@ -1484,11 +1874,11 @@ app.post("/api/tickets", async (req, res) => {
     userId: null,
     target: "admin",
     title: "New Support Ticket",
-    message: `User ${userName} (${userEmail}) created a ticket: ${subject}`,
+    message: `User ${senderName} (${senderEmail}) created a ticket: ${xss(subject)}`,
     readBy: [],
   });
 
-  res.status(201).json({ message: "Support ticket created." });
+  res.status(201).json({ message: "Support ticket created.", ticket: newTicket });
 });
 
 // 1d. Get Client Tickets
@@ -1534,8 +1924,8 @@ app.patch("/api/client/tickets/:id", authenticateToken, async (req, res) => {
 
   if (!ticket) return res.status(404).json({ error: "Ticket not found" });
 
-  // Verify ownership
-  if (ticket.userEmail !== req.user.email) {
+  // Verify ownership by userId or email
+  if (ticket.userId !== req.user.id && ticket.userEmail !== req.user.email) {
     return res.status(403).json({ error: "Unauthorized" });
   }
 
@@ -1543,7 +1933,7 @@ app.patch("/api/client/tickets/:id", authenticateToken, async (req, res) => {
   const newResponse = {
     id: crypto.randomUUID(),
     sender: "client",
-    message: encrypt(response),
+    message: encrypt(xss(response)),
     timestamp: new Date().toISOString(),
   };
 
@@ -1563,8 +1953,8 @@ app.patch("/api/client/tickets/:id", authenticateToken, async (req, res) => {
   res.json(updatedTicket);
 });
 
-// 6. Get Clients (for Direct Messaging)
-app.get("/api/clients", authenticateToken, async (req, res) => {
+// 6. Get Clients (for Direct Messaging - Staff only)
+app.get("/api/clients", authenticateToken, authorizeStaff, async (req, res) => {
   const clients = new Map();
   const subscriptions = await dal.getAllSubscriptions();
   const messages = await dal.getAllMessages();
@@ -1600,7 +1990,7 @@ app.get("/api/clients", authenticateToken, async (req, res) => {
 app.post(
   "/api/send-email",
   authenticateToken,
-  authorizeAdmin,
+  authorizeStaff,
   async (req, res) => {
     const { to, subject, message } = req.body;
 
@@ -1736,7 +2126,7 @@ app.put(
 app.patch(
   "/api/admin/invoices/:id/verify",
   authenticateToken,
-  authorizeAdmin,
+  authorizeFinanceAccess,
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -1764,8 +2154,8 @@ app.patch(
   },
 );
 
-// 3. Get Data (Admin Only)
-app.get("/api/messages", authenticateToken, async (req, res) => {
+// 3. Get Data (Role-Protected)
+app.get("/api/messages", authenticateToken, authorizeStaff, async (req, res) => {
   const messages = await dal.getAllMessages();
   const decryptedMessages = messages.map((msg) => ({
     ...msg,
@@ -1774,154 +2164,140 @@ app.get("/api/messages", authenticateToken, async (req, res) => {
   res.json(decryptedMessages);
 });
 
-app.get("/api/projects", authenticateToken, async (req, res) => {
-  const projects = await dal.getAllProjects();
-  const decryptedProjects = projects.map((p) => ({
-    ...p,
-    notes: decrypt(p.notes),
-  }));
-  res.json(decryptedProjects);
-});
+app.get(
+  "/api/projects",
+  authenticateToken,
+  authorizeProjectAccess,
+  async (req, res) => {
+    const projects = await dal.getAllProjects();
+    const decryptedProjects = projects.map((p) => ({
+      ...p,
+      notes: decrypt(p.notes),
+    }));
+    res.json(decryptedProjects);
+  },
+);
 
-app.get("/api/tickets", authenticateToken, authorizeAdmin, async (req, res) => {
-  const tickets = await dal.getAllTickets();
-  const decryptedTickets = tickets.map((t) => ({
-    ...t,
-    message: decrypt(t.message),
-    responses: (t.responses || []).map((r) => ({
-      ...r,
-      message: decrypt(r.message),
-    })),
-  }));
-  res.json(decryptedTickets);
-});
+app.get(
+  "/api/tickets",
+  authenticateToken,
+  authorizeProjectAccess,
+  async (req, res) => {
+    const tickets = await dal.getAllTickets();
+    const decryptedTickets = tickets.map((t) => ({
+      ...t,
+      message: decrypt(t.message),
+      responses: (t.responses || []).map((r) => ({
+        ...r,
+        message: decrypt(r.message),
+      })),
+    }));
+    res.json(decryptedTickets);
+  },
+);
 
 // 5. Subscription Management
-app.get("/api/subscriptions", authenticateToken, async (req, res) => {
-  const { page = 1, limit = 10, status } = req.query;
-  let subs = await dal.getAllSubscriptions();
+app.get(
+  "/api/client/subscriptions",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const subs = await dal.getSubscriptionsByUserId(req.user.id);
+      res.json(subs);
+    } catch (error) {
+      console.error("Get Client Subscriptions Error:", error);
+      res.status(500).json({ error: "Failed to fetch subscriptions" });
+    }
+  },
+);
 
-  if (status) {
-    subs = subs.filter((s) => s.status === status);
-  }
+app.get(
+  "/api/subscriptions",
+  authenticateToken,
+  authorizeFinanceAccess,
+  async (req, res) => {
+    const { page = 1, limit = 10, status } = req.query;
+    let subs = await dal.getAllSubscriptions();
 
-  // Pagination
-  const startIndex = (page - 1) * limit;
-  const endIndex = page * limit;
-  const paginatedSubs = subs.slice(startIndex, endIndex);
+    if (status) {
+      subs = subs.filter((s) => s.status === status);
+    }
 
-  res.json({
-    total: subs.length,
-    page: parseInt(page),
-    limit: parseInt(limit),
-    data: paginatedSubs,
-  });
-});
+    // Pagination
+    const startIndex = (page - 1) * limit;
+    const endIndex = page * limit;
+    const paginatedSubs = subs.slice(startIndex, endIndex);
+
+    res.json({
+      total: subs.length,
+      page: parseInt(page),
+      limit: parseInt(limit),
+      data: paginatedSubs,
+    });
+  },
+);
 
 app.post("/api/subscriptions", authenticateToken, async (req, res) => {
   const { userId, userName, userEmail, plan, durationMonths } = req.body;
-  if (!userEmail || !plan)
-    return res.status(400).json({ error: "Missing fields" });
+  if (!plan) return res.status(400).json({ error: "Missing plan" });
+
+  const isPrivileged = isFinanceRole(req.user.role);
+  const targetUserId = isPrivileged && userId ? userId : req.user.id;
+  const targetUserEmail =
+    isPrivileged && userEmail ? xss(userEmail) : req.user.email;
+  const targetUserName =
+    isPrivileged && userName ? xss(userName) : req.user.name || "User";
+
+  const resolvedPrice = await resolvePlanPrice(plan);
 
   const newSub = await dal.createSubscription({
-    userId: userId || crypto.randomUUID(), // Or handle this better if userId refers to registered user
-    userName: xss(userName),
-    userEmail: xss(userEmail),
+    userId: targetUserId,
+    userName: targetUserName,
+    userEmail: targetUserEmail,
     plan: xss(plan),
     status: "pending",
-    startDate: new Date().toISOString(),
+    startDate: new Date(),
     endDate: new Date(
       new Date().setMonth(new Date().getMonth() + (durationMonths || 1)),
-    ).toISOString(),
-    paymentHistory: [],
+    ),
+    amount: resolvedPrice > 0 ? resolvedPrice.toString() : "0",
   });
 
   // Automated Invoice Request Generation
   try {
-    let price = 0;
-    // Check Featured Packages
-    const PRICING = {
-      "Startup Identity": 2500,
-      "Enterprise Growth": 6500,
-      "Premium Commerce": 12000,
-    };
-    if (PRICING[plan]) {
-      price = PRICING[plan];
-    } else {
-      // Check Dynamic Project Types
-      // First check DB settings for project_options
-      let options = [];
-      try {
-        const setting = await dal.getSystemSetting("project_options");
-        if (setting && setting.value) options = setting.value;
-      } catch (e) {
-        // Fallback to constants
-        options = PROJECT_TYPES;
-      }
-
-      if (options.length === 0) options = PROJECT_TYPES;
-
-      for (const cat of options) {
-        const item = cat.items.find((i) => i.name === plan);
-        if (item) {
-          price = item.price;
-          break;
-        }
-      }
-    }
-
-    if (price > 0) {
-      // Create Invoice Request
+    if (resolvedPrice > 0) {
       const referenceNumber = `REQ-${Date.now()}`;
       const newInvoice = await dal.createInvoice({
         referenceNumber,
-        userId: userId, // Assuming userId is valid from body or we need to look it up?
-        // Note: userId in subscription might be a UUID string if not registered, but invoice needs valid user.id if foreign key.
-        // If userId passed in body is null (guest signup), we can't create invoice linked to user yet.
-        // But SignupWizard usually registers user first?
-        // Wait, SignupWizard calls /api/subscriptions directly?
-        // Let's check SignupWizard.jsx again. It might not register user first if it's just a wizard.
-        // Actually, Step 4 is "Account Creation" in some wizards.
-        // If userId is missing, we can't create an invoice linked to a user.
-        // But the prompt says "triggered by user signup".
-        // If the user is registered, we have their ID.
-        // I will assume userId is provided if the user is logged in or just registered.
-        // If not, we might skip invoice generation or create it with null userId if allowed (schema allows null?).
-        // Schema check: userId references users.id.
-        // If userId is provided, use it.
+        userId: targetUserId,
         projectId: null,
-        amount: price.toString(),
+        amount: resolvedPrice.toString(),
         status: "Requested",
         description: encrypt(`Automated invoice request for plan: ${plan}`),
         dueDate: null,
       });
 
-      // Notify Admin
       io.emit("new_invoice_request", {
         ...newInvoice,
         description: `Automated invoice request for plan: ${plan}`,
-        user: { name: userName, email: userEmail },
+        user: { name: targetUserName, email: targetUserEmail },
       });
 
-      // Create DB Notification for Admin
       await dal.createNotification({
         userId: null,
         target: "admin",
         title: "Automated Invoice Request",
-        message: `New subscription for ${plan} by ${userName} (${userEmail}). Invoice requested automatically.`,
+        message: `New subscription for ${plan} by ${targetUserName} (${targetUserEmail}). Invoice requested automatically.`,
         readBy: [],
       });
-
-      // Update subscription with invoice reference? Not in schema, but useful.
     }
   } catch (err) {
     console.error("Auto-Invoice Error:", err);
-    // Don't fail subscription creation if invoice fails
   }
 
   await logAudit(
     "CREATE_SUBSCRIPTION",
-    req.user ? req.user.username : "Guest",
+    req.user.id || req.user.email,
     {
       subId: newSub.id,
       plan,
@@ -1933,6 +2309,7 @@ app.post("/api/subscriptions", authenticateToken, async (req, res) => {
 app.patch(
   "/api/subscriptions/:id/action",
   authenticateToken,
+  authorizeFinanceAccess,
   async (req, res) => {
     const { id } = req.params;
     const { action, details } = req.body; // action: approve, reject, cancel, extend
@@ -1943,28 +2320,20 @@ app.patch(
     let updated = false;
     const updates = {};
 
-    // Pricing Map (Mirroring frontend)
-    const PRICING = {
-      "Startup Identity": "2500",
-      "Enterprise Growth": "6500",
-      "Premium Commerce": "12000",
-    };
-
     switch (action) {
-      case "approve":
+      case "approve": {
         updates.status = "active";
-        updates.startDate = new Date().toISOString();
+        updates.startDate = new Date();
         updated = true;
 
         // 1. Activate Project
         let projectToActivate = null;
         try {
-          // Find pending project for this user
           const userProjects = await dal.getProjectsByEmail(sub.userEmail);
-          // Look for a pending project matching the plan or just the most recent pending one?
-          // Matching plan is safer.
           projectToActivate = userProjects.find(
-            (p) => p.plan === sub.plan && p.status === "pending",
+            (p) =>
+              p.plan === sub.plan &&
+              (p.status || "").toLowerCase() === "pending",
           );
 
           if (projectToActivate) {
@@ -1972,9 +2341,8 @@ app.patch(
               status: "in-progress",
               notes: encrypt("Project activated via subscription approval."),
             });
-            projectToActivate.status = "in-progress"; // Update local obj for return
+            projectToActivate.status = "in-progress";
           } else {
-            // Fallback: Create if not found (e.g. legacy or error)
             projectToActivate = await dal.createProject({
               userId: sub.userId,
               name: `${sub.plan} Project`,
@@ -1996,9 +2364,9 @@ app.patch(
           notes: "Project activated via subscription approval.",
         });
 
-        // Return project info so frontend can use it for invoice generation
         res.locals.newProject = projectToActivate;
         break;
+      }
       case "reject":
         updates.status = "rejected";
         updated = true;
@@ -2007,14 +2375,15 @@ app.patch(
         updates.status = "cancelled";
         updated = true;
         break;
-      case "extend":
+      case "extend": {
         const months = details?.months || 1;
-        const currentEnd = new Date(sub.endDate);
+        const currentEnd = sub.endDate ? new Date(sub.endDate) : new Date();
         updates.endDate = new Date(
           currentEnd.setMonth(currentEnd.getMonth() + months),
-        ).toISOString();
+        );
         updated = true;
         break;
+      }
       default:
         return res.status(400).json({ error: "Invalid action" });
     }
@@ -2023,7 +2392,7 @@ app.patch(
       const updatedSub = await dal.updateSubscription(id, updates);
       await logAudit(
         `SUBSCRIPTION_${action.toUpperCase()}`,
-        req.user.username,
+        req.user.id || req.user.email,
         {
           subId: id,
         },
@@ -2040,26 +2409,23 @@ app.patch(
 app.put(
   "/api/subscriptions/:id",
   authenticateToken,
-  authorizeAdmin,
+  authorizeFinanceAccess,
   async (req, res) => {
     const { id } = req.params;
     const updates = req.body;
     try {
-      // Prevent updating immutable fields if necessary, but for admin allow most
-      // Maybe sanitize?
       const safeUpdates = {};
       if (updates.plan) safeUpdates.plan = xss(updates.plan);
       if (updates.status) safeUpdates.status = xss(updates.status);
-      if (updates.startDate) safeUpdates.startDate = updates.startDate;
-      if (updates.endDate) safeUpdates.endDate = updates.endDate;
-      if (updates.amount) safeUpdates.amount = updates.amount;
-      // ... add other fields as needed
+      if (updates.startDate) safeUpdates.startDate = new Date(updates.startDate);
+      if (updates.endDate) safeUpdates.endDate = new Date(updates.endDate);
+      if (updates.amount !== undefined) safeUpdates.amount = updates.amount.toString();
 
       const updatedSub = await dal.updateSubscription(id, safeUpdates);
       if (!updatedSub)
         return res.status(404).json({ error: "Subscription not found" });
 
-      await logAudit("UPDATE_SUBSCRIPTION", req.user.username, {
+      await logAudit("UPDATE_SUBSCRIPTION", req.user.id || req.user.email, {
         subId: id,
         updates: safeUpdates,
       });
@@ -2075,7 +2441,7 @@ app.put(
 app.delete(
   "/api/subscriptions/:id",
   authenticateToken,
-  authorizeAdmin,
+  authorizeFinanceAccess,
   async (req, res) => {
     const { id } = req.params;
     try {
@@ -2084,7 +2450,9 @@ app.delete(
         return res.status(404).json({ error: "Subscription not found" });
 
       await dal.deleteSubscription(id);
-      await logAudit("DELETE_SUBSCRIPTION", req.user.username, { subId: id });
+      await logAudit("DELETE_SUBSCRIPTION", req.user.id || req.user.email, {
+        subId: id,
+      });
       res.json({ message: "Subscription deleted successfully" });
     } catch (error) {
       console.error("Delete Subscription Error:", error);
@@ -2093,91 +2461,44 @@ app.delete(
   },
 );
 
-// New Endpoint: Generate Invoice
-app.post("/api/invoices/generate", authenticateToken, async (req, res) => {
-  try {
-    const { userId, projectId, plan, amount } = req.body;
+app.get(
+  "/api/subscriptions/export",
+  authenticateToken,
+  authorizeFinanceAccess,
+  async (req, res) => {
+    const subs = await dal.getAllSubscriptions();
+    const fields = [
+      "id",
+      "userName",
+      "userEmail",
+      "plan",
+      "status",
+      "startDate",
+      "endDate",
+      "amount",
+    ];
+    const csv = [
+      fields.join(","),
+      ...subs.map((s) =>
+        fields.map((f) => JSON.stringify(s[f] ?? "")).join(","),
+      ),
+    ].join("\n");
 
-    // Validate inputs
-    if (!userId || !projectId || !plan) {
-      return res.status(400).json({ error: "Missing required fields" });
-    }
+    res.header("Content-Type", "text/csv");
+    res.attachment("subscriptions.csv");
+    res.send(csv);
+  },
+);
 
-    // Default pricing map
-    const PRICING = {
-      "Startup Identity": "2500",
-      "Enterprise Growth": "6500",
-      "Premium Commerce": "12000",
-    };
-
-    const price = amount || PRICING[plan] || "0.00";
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const randomSuffix = crypto.randomBytes(2).toString("hex").toUpperCase();
-    const referenceNumber = `INV-${dateStr}-${randomSuffix}`;
-
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 7); // Due in 7 days
-
-    // Determine status based on role
-    const initialStatus = req.user.role === "admin" ? "sent" : "requested";
-
-    const newInvoice = await dal.createInvoice({
-      referenceNumber,
-      userId,
-      projectId,
-      amount: price,
-      status: initialStatus,
-      dueDate: dueDate,
-      description: encrypt(`Initial invoice for ${plan}`),
-    });
-
-    await logAudit("INVOICE_GENERATED", req.user.username || "System", {
-      invoiceId: newInvoice.id,
-      reference: referenceNumber,
-      status: initialStatus,
-    });
-
-    // Notify admin if requested
-    if (initialStatus === "requested") {
-      io.emit("new_invoice_request", {
-        ...newInvoice,
-        user: { name: req.user.name, email: req.user.email },
-      });
-    }
-
-    res.status(201).json(newInvoice);
-  } catch (error) {
-    console.error("Invoice Generation Error:", error);
-    res.status(500).json({ error: "Failed to generate invoice" });
-  }
-});
-
-app.get("/api/subscriptions/export", authenticateToken, async (req, res) => {
-  const subs = await dal.getAllSubscriptions();
-  // Simple CSV export
-  const fields = [
-    "id",
-    "userName",
-    "userEmail",
-    "plan",
-    "status",
-    "startDate",
-    "endDate",
-  ];
-  const csv = [
-    fields.join(","),
-    ...subs.map((s) => fields.map((f) => s[f]).join(",")),
-  ].join("\n");
-
-  res.header("Content-Type", "text/csv");
-  res.attachment("subscriptions.csv");
-  res.send(csv);
-});
-
-app.get("/api/audit-logs", authenticateToken, async (req, res) => {
-  const logs = await dal.getAllAuditLogs();
-  res.json(logs.slice(0, 100)); // Last 100 logs (already reversed in DAL)
-});
+app.get(
+  "/api/audit-logs",
+  authenticateToken,
+  authorizeAdmin,
+  async (req, res) => {
+    const logs = await dal.getAllAuditLogs();
+    res.json(logs.slice(0, 100));
+  },
+);
 
 app.get("/api/quality/metrics", async (req, res) => {
   try {
@@ -2277,9 +2598,13 @@ app.patch(
 // 10c. Save Progress (Draft)
 app.post("/api/signup/progress", async (req, res) => {
   const { email, data } = req.body;
+  const authCheck = await verifySignupEmailAccess(req, email);
+  if (!authCheck.ok) {
+    return res.status(authCheck.status).json({ error: authCheck.error });
+  }
 
   // Encrypt data before saving
-  const encryptedData = encrypt(JSON.stringify(data));
+  const encryptedData = encrypt(JSON.stringify(data || {}));
 
   // Upsert progress
   await dal.upsertSignupProgress(email, encryptedData, "draft");
@@ -2290,6 +2615,11 @@ app.post("/api/signup/progress", async (req, res) => {
 // 10d. Get Progress
 app.get("/api/signup/progress", async (req, res) => {
   const { email } = req.query;
+  const authCheck = await verifySignupEmailAccess(req, email);
+  if (!authCheck.ok) {
+    return res.status(authCheck.status).json({ error: authCheck.error });
+  }
+
   const record = await dal.getSignupProgress(email);
 
   if (!record) return res.status(404).json({ error: "No progress found" });
@@ -2302,7 +2632,11 @@ app.get("/api/signup/progress", async (req, res) => {
   }
 
   try {
-    const data = JSON.parse(decrypt(record.data));
+    const raw =
+      typeof record.data === "string"
+        ? decrypt(record.data)
+        : JSON.stringify(record.data);
+    const data = JSON.parse(raw);
     res.json({ data });
   } catch (e) {
     console.error("Decrypt error:", e);
@@ -2322,27 +2656,30 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
       const ticket = await dal.getTicketById(id);
       if (!ticket) return res.status(404).json({ error: "Ticket not found" });
 
-      const isAdmin = req.user.role === "admin" || req.user.role === "super_admin";
-      const isOwner = ticket.userId === req.user.id || ticket.userEmail === req.user.email;
+      const isManager = isProjectManagerRole(req.user.role);
+      const isOwner =
+        ticket.userId === req.user.id || ticket.userEmail === req.user.email;
 
-      if (!isAdmin && !isOwner) {
-        return res.status(403).json({ error: "Forbidden: Cannot access this ticket" });
+      if (!isManager && !isOwner) {
+        return res
+          .status(403)
+          .json({ error: "Forbidden: Cannot access this ticket" });
       }
 
       const updates = {};
-      if (status && isAdmin) updates.status = status;
+      if (status && isManager) updates.status = status;
 
       // If responding to a ticket
       if (response) {
         const responses = ticket.responses || [];
         responses.push({
           id: crypto.randomUUID(),
-          sender: isAdmin ? "admin" : "client",
+          sender: isManager ? "admin" : "client",
           message: encrypt(xss(response)),
           timestamp: new Date().toISOString(),
         });
         updates.responses = responses;
-        if (!isAdmin) {
+        if (!isManager) {
           updates.status = "open"; // Re-open or keep open on client reply
         }
       }
@@ -2356,8 +2693,10 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
         }));
       }
     } else if (resource === "messages") {
-      if (req.user.role !== "admin" && req.user.role !== "super_admin") {
-        return res.status(403).json({ error: "Forbidden: Admin access required" });
+      if (!isStaffRole(req.user.role)) {
+        return res
+          .status(403)
+          .json({ error: "Forbidden: Staff access required" });
       }
       const updates = {};
       if (status) updates.status = status;
@@ -2366,8 +2705,10 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
         updatedItem.content = decrypt(updatedItem.content);
       }
     } else if (resource === "projects") {
-      if (req.user.role !== "admin" && req.user.role !== "super_admin") {
-        return res.status(403).json({ error: "Forbidden: Admin access required" });
+      if (!isProjectManagerRole(req.user.role)) {
+        return res
+          .status(403)
+          .json({ error: "Forbidden: Project manager access required" });
       }
       const updates = {};
       if (status) updates.status = status;
@@ -2376,8 +2717,10 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
         updatedItem.notes = decrypt(updatedItem.notes);
       }
     } else if (resource === "subscriptions") {
-      if (req.user.role !== "admin" && req.user.role !== "super_admin") {
-        return res.status(403).json({ error: "Forbidden: Admin access required" });
+      if (!isFinanceRole(req.user.role)) {
+        return res
+          .status(403)
+          .json({ error: "Forbidden: Finance access required" });
       }
       const updates = {};
       if (status) updates.status = status;
@@ -2393,7 +2736,10 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
     }
 
     // Emit safe signal without broadcasting decrypted sensitive data globally
-    io.emit(`update_${resource}`, { id: updatedItem.id, status: updatedItem.status });
+    io.emit(`update_${resource}`, {
+      id: updatedItem.id,
+      status: updatedItem.status,
+    });
     res.json(updatedItem);
   } catch (error) {
     console.error(`Update error for ${resource}:`, error);
@@ -2401,30 +2747,44 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
   }
 });
 
-// 8. Delete Resource (Admin only)
-app.delete("/api/:resource/:id", authenticateToken, authorizeAdmin, async (req, res) => {
-  const { resource, id } = req.params;
+// 8. Delete Resource (Scoped Staff/Admin)
+app.delete(
+  "/api/:resource/:id",
+  authenticateToken,
+  authorizeStaff,
+  async (req, res) => {
+    const { resource, id } = req.params;
 
-  try {
-    if (resource === "tickets") {
-      await dal.deleteTicket(id);
-    } else if (resource === "messages") {
-      await dal.deleteMessage(id);
-    } else if (resource === "projects") {
-      await dal.deleteProject(id);
-    } else if (resource === "subscriptions") {
-      await dal.deleteSubscription(id);
-    } else {
-      return res.status(404).json({ error: "Resource type not found" });
+    try {
+      if (resource === "tickets") {
+        if (!isProjectManagerRole(req.user.role)) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+        await dal.deleteTicket(id);
+      } else if (resource === "messages") {
+        await dal.deleteMessage(id);
+      } else if (resource === "projects") {
+        if (!isProjectManagerRole(req.user.role)) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+        await dal.deleteProject(id);
+      } else if (resource === "subscriptions") {
+        if (!isFinanceRole(req.user.role)) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+        await dal.deleteSubscription(id);
+      } else {
+        return res.status(404).json({ error: "Resource type not found" });
+      }
+
+      io.emit(`delete_${resource}`, id); // Notify clients
+      res.json({ message: "Deleted successfully" });
+    } catch (error) {
+      console.error(`Delete error for ${resource}:`, error);
+      res.status(500).json({ error: "Delete failed" });
     }
-
-    io.emit(`delete_${resource}`, id); // Notify clients
-    res.json({ message: "Deleted successfully" });
-  } catch (error) {
-    console.error(`Delete error for ${resource}:`, error);
-    res.status(500).json({ error: "Delete failed" });
-  }
-});
+  },
+);
 
 // 9. Notifications System
 app.post(
@@ -2438,37 +2798,30 @@ app.post(
       return res.status(400).json({ error: "Title and message are required" });
     }
 
+    const isBroadcast = !recipientId || recipientId === "all";
     const newNotification = await dal.createNotification({
-      recipientId: recipientId || "all", // Note: schema uses 'target' and 'userId'. We need to adapt.
-      // Schema: userId (uuid, nullable), target (text), readBy (jsonb)
-      // If recipientId is 'all', target='all', userId=null.
-      // If specific, target='user', userId=recipientId.
-      userId: recipientId === "all" ? null : recipientId,
-      target: recipientId === "all" ? "all" : "user",
+      userId: isBroadcast ? null : recipientId,
+      target: isBroadcast ? "all" : "user",
       title: xss(title),
       message: xss(message),
-      type: xss(type || "info"), // Schema doesn't have 'type', maybe add it or put in message?
-      // Schema has: title, message, read, readBy, target. No 'type'.
-      // We can ignore 'type' or add it to schema. For now, let's ignore or append to title?
-      // Or maybe the frontend expects it. Let's assume schema matches or we add 'type' to schema.
-      // Wait, I didn't add 'type' to notification schema.
-      // Let's assume it's fine without it for DB, but we return it?
-      // Actually, let's just stick to schema.
       readBy: [],
     });
 
-    // Add type back to response if needed, or update schema.
-    // I'll stick to schema for now.
+    const payload = {
+      ...newNotification,
+      type: xss(type || "info"),
+      recipientId: isBroadcast ? "all" : recipientId,
+    };
 
     // Broadcast via Socket.io
-    io.emit("notification", newNotification);
+    io.emit("notification", payload);
 
-    await logAudit("SEND_NOTIFICATION", req.user.name, {
+    await logAudit("SEND_NOTIFICATION", req.user.id || req.user.email, {
       recipientId: recipientId || "all",
       title: newNotification.title,
     });
 
-    res.status(201).json(newNotification);
+    res.status(201).json(payload);
   },
 );
 
@@ -2487,7 +2840,11 @@ app.get("/api/settings", async (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   try {
     const bankDetails = await dal.getSystemSetting("bank_details");
-    res.json(bankDetails?.value || {});
+    const generalSettings = await dal.getSystemSetting("general_settings");
+    res.json({
+      ...(bankDetails?.value || {}),
+      generalSettings: generalSettings?.value || undefined,
+    });
   } catch (err) {
     console.error("Error fetching settings:", err);
     res.status(500).json({ error: "Internal Server Error" });
@@ -2499,16 +2856,37 @@ app.put(
   authenticateToken,
   authorizeAdmin,
   async (req, res) => {
-    const { bankDetails } = req.body;
-    if (!bankDetails) {
-      return res.status(400).json({ error: "Missing bank details" });
+    const { bankDetails, generalSettings } = req.body;
+    if (!bankDetails && !generalSettings) {
+      return res.status(400).json({ error: "Missing settings payload" });
     }
     try {
-      const updated = await dal.setSystemSetting("bank_details", bankDetails);
-      await logAudit("UPDATE_SETTINGS", req.user.email, {
-        key: "bank_details",
+      let bankValue = null;
+      let generalValue = null;
+      if (bankDetails) {
+        const updatedBank = await dal.setSystemSetting(
+          "bank_details",
+          bankDetails,
+        );
+        bankValue = updatedBank?.value || bankDetails;
+      }
+      if (generalSettings) {
+        const updatedGeneral = await dal.setSystemSetting(
+          "general_settings",
+          generalSettings,
+        );
+        generalValue = updatedGeneral?.value || generalSettings;
+      }
+      await logAudit("UPDATE_SETTINGS", req.user.id || req.user.email, {
+        keys: [
+          bankDetails ? "bank_details" : null,
+          generalSettings ? "general_settings" : null,
+        ].filter(Boolean),
       });
-      res.json(updated.value);
+      res.json({
+        ...(bankValue || {}),
+        generalSettings: generalValue || undefined,
+      });
     } catch (err) {
       console.error("Error saving settings:", err);
       res.status(500).json({ error: "Internal Server Error" });
@@ -2522,14 +2900,6 @@ app.use((err, req, res, next) => {
   res
     .status(500)
     .json({ error: "Internal Server Error", details: err.message });
-});
-
-// --- Socket.io ---
-io.on("connection", (socket) => {
-  console.log("Client connected");
-  socket.on("disconnect", () => {
-    console.log("Client disconnected");
-  });
 });
 
 // --- Start Server ---

@@ -79,15 +79,21 @@ export default function App() {
   const { mode, cycleTheme } = useTheme();
 
   useEffect(() => {
-    // Attempt to fetch user using cookie
-    fetch("/api/auth/me", {
+    // Attempt to fetch user session without triggering 401 errors for anonymous visitors
+    fetch("/api/auth/session", {
       credentials: "include",
     })
       .then((res) => {
         if (res.ok) return res.json();
-        throw new Error("Session expired");
+        throw new Error("Session check failed");
       })
-      .then((data) => setUser(data.user))
+      .then((data) => {
+        if (data?.authenticated && data?.user) {
+          setUser(data.user);
+        } else {
+          setUser(null);
+        }
+      })
       .catch(() => {
         setUser(null);
       })
@@ -133,7 +139,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    fetch("/api/logout", { method: "POST" })
+    fetch("/api/logout", { method: "POST", credentials: "include" })
       .then(() => {
         setUser(null);
         setView("landing");
@@ -190,32 +196,25 @@ export default function App() {
       });
   };
 
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
+  const isGoogleConfigured = Boolean(googleClientId);
 
   useEffect(() => {
-    if (!googleClientId) {
-      console.error(
-        "Critical Error: VITE_GOOGLE_CLIENT_ID is missing in environment variables. Google Auth will fail."
-      );
-    } else {
-      // Debug log to ensure Client ID is loaded (masked for security)
-      console.log(
-        "Google Client ID loaded:",
-        googleClientId.substring(0, 10) + "..."
+    if (!isGoogleConfigured && import.meta.env.MODE !== "test") {
+      console.warn(
+        "VITE_GOOGLE_CLIENT_ID is not configured. Google Sign-In will remain disabled until configured."
       );
     }
-  }, [googleClientId]);
-
-  const activeGoogleClientId =
-    googleClientId ||
-    "336631405778-sngll5qo5a8mo57ifn9ru8ol1m7r7cgs.apps.googleusercontent.com";
+  }, [isGoogleConfigured]);
 
   return (
     <GoogleOAuthProvider
-      clientId={activeGoogleClientId}
-      onScriptLoadError={() =>
-        console.error("Google Sign-In script failed to load")
-      }
+      clientId={googleClientId || "unconfigured"}
+      onScriptLoadError={() => {
+        if (isGoogleConfigured) {
+          console.error("Google Sign-In script failed to load");
+        }
+      }}
     >
       <div className={`min-h-screen ${mode} transition-colors duration-300`}>
         <Analytics />
@@ -247,7 +246,7 @@ export default function App() {
               <img
                 src="/background-accent.jpg"
                 alt=""
-                className="fixed bottom-0 left-0 pointer-events-none w-[300px] md:w-[500px] opacity-100 z-0"
+                className="fixed bottom-0 left-0 pointer-events-none w-[220px] md:w-[340px] opacity-15 dark:opacity-15 z-0"
               />
               {view === "landing" && <ScrollProgress />}
               {view !== "dashboard" && (
@@ -348,6 +347,7 @@ export default function App() {
                 onClose={() => setAuthModalOpen(false)}
                 onLogin={handleLogin}
                 onGoogleLogin={handleGoogleLogin}
+                isGoogleConfigured={isGoogleConfigured}
               />
               <Toaster position="top-center" />
             </div>

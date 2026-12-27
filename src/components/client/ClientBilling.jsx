@@ -73,10 +73,13 @@ export const ClientBilling = ({ user }) => {
       }
 
       const mapped = invData.map((inv) => {
-        let status = inv.status.charAt(0).toUpperCase() + inv.status.slice(1);
-        if (status === "Sent" || status === "Requested") status = "Unpaid";
+        const rawStatus = (inv.status || "unpaid").toLowerCase();
+        let status =
+          rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
+        if (rawStatus === "sent") status = "Unpaid";
 
         return {
+          uuid: inv.id,
           id: inv.referenceNumber || inv.id,
           projectId: inv.projectId,
           amount: parseFloat(inv.amount || 0),
@@ -264,21 +267,27 @@ export const ClientBilling = ({ user }) => {
     }, 100);
   };
 
-  const handleDeleteRequest = async (invoiceId) => {
+  const handleDeleteRequest = async (invoiceOrId) => {
+    const targetId =
+      typeof invoiceOrId === "object"
+        ? invoiceOrId.uuid || invoiceOrId.id
+        : invoiceOrId;
     if (
       !window.confirm("Are you sure you want to delete this invoice request?")
     )
       return;
 
     try {
-      const res = await fetch(`/api/client/invoices/${invoiceId}`, {
+      const res = await fetch(`/api/client/invoices/${targetId}`, {
         method: "DELETE",
         credentials: "include",
       });
 
       if (res.ok) {
         addToast("Invoice request deleted successfully", "success");
-        setInvoices((prev) => prev.filter((inv) => inv.id !== invoiceId));
+        setInvoices((prev) =>
+          prev.filter((inv) => (inv.uuid || inv.id) !== targetId && inv.id !== targetId),
+        );
       } else {
         const data = await res.json();
         addToast(data.error || "Failed to delete request", "error");
@@ -290,11 +299,11 @@ export const ClientBilling = ({ user }) => {
   };
 
   const handleEditRequest = (invoice) => {
-    setEditingInvoiceId(invoice.id);
+    setEditingInvoiceId(invoice.uuid || invoice.id);
     setRequestData({
       subject: "Edit Invoice Request",
-      message: invoice.description,
-      projectId: invoice.projectId,
+      message: invoice.description || "",
+      projectId: invoice.projectId || "",
     });
     setIsModalOpen(true);
   };
@@ -313,16 +322,20 @@ export const ClientBilling = ({ user }) => {
     setIsSubmittingRequest(true);
 
     try {
-      // Determine if projectId is a real project ID or a project type string
-      // If it's a project type, we set projectId to null and prepend type to message
       const isExistingProject = projects.some(
         (p) => p.id === requestData.projectId,
       );
 
       let estimatedAmount = 0;
       if (!isExistingProject) {
-        for (const cat of PROJECT_TYPES) {
-          const item = cat.items.find((i) => i.name === requestData.projectId);
+        const sourceOptions =
+          Array.isArray(projectOptions) && projectOptions.length > 0
+            ? projectOptions
+            : PROJECT_TYPES;
+        for (const cat of sourceOptions) {
+          const item = cat.items?.find(
+            (i) => i.name === requestData.projectId,
+          );
           if (item) {
             estimatedAmount = item.price;
             break;
@@ -370,6 +383,7 @@ export const ClientBilling = ({ user }) => {
           "success",
         );
         setIsModalOpen(false);
+        const editedId = editingInvoiceId;
         setEditingInvoiceId(null);
         setRequestData({
           subject: "Invoice Request",
@@ -377,11 +391,10 @@ export const ClientBilling = ({ user }) => {
           projectId: "",
         });
 
-        if (editingInvoiceId) {
-          // Update local state for edit
+        if (editedId) {
           setInvoices((prev) =>
             prev.map((inv) =>
-              inv.id === editingInvoiceId
+              (inv.uuid || inv.id) === editedId
                 ? {
                     ...inv,
                     description: payload.message,
@@ -391,15 +404,14 @@ export const ClientBilling = ({ user }) => {
             ),
           );
         } else {
-          // Add new for create
           const newInvoice = data.invoice;
+          const rawStatus = (newInvoice.status || "requested").toLowerCase();
           const mapped = {
+            uuid: newInvoice.id,
             id: newInvoice.referenceNumber || newInvoice.id,
             projectId: newInvoice.projectId,
             amount: parseFloat(newInvoice.amount || 0),
-            status:
-              newInvoice.status.charAt(0).toUpperCase() +
-              newInvoice.status.slice(1),
+            status: rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1),
             date: new Date(newInvoice.createdAt).toLocaleDateString(),
             dueDate: "Pending",
             description: payload.message,
@@ -459,15 +471,14 @@ export const ClientBilling = ({ user }) => {
         details:
           paymentMethod === "card"
             ? {
-                // PCI-DSS: Never send full card details to own server unless compliant.
-                // Sending only non-sensitive data for record keeping.
                 last4: paymentDetails.cardNumber.slice(-4),
                 expiry: paymentDetails.expiry,
               }
             : paymentDetails,
       };
 
-      const res = await fetch(`/api/client/invoices/${paymentInvoice.id}/pay`, {
+      const targetInvoiceId = paymentInvoice.uuid || paymentInvoice.id;
+      const res = await fetch(`/api/client/invoices/${targetInvoiceId}/pay`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -479,9 +490,10 @@ export const ClientBilling = ({ user }) => {
       const data = await res.json();
 
       if (res.ok) {
-        // Update local state
         const updatedInvoices = invoices.map((inv) =>
-          inv.id === paymentInvoice.id ? { ...inv, status: "Paid" } : inv,
+          (inv.uuid || inv.id) === targetInvoiceId
+            ? { ...inv, status: "Paid" }
+            : inv,
         );
         setInvoices(updatedInvoices);
 
@@ -536,7 +548,7 @@ export const ClientBilling = ({ user }) => {
         </h2>
         <div className="flex gap-2 flex-wrap md:flex-nowrap">
           <div className="flex bg-gray-100 dark:bg-white/5 p-1 rounded-lg overflow-x-auto">
-            {["All", "Paid", "Unpaid", "Overdue"].map((status) => (
+            {["All", "Paid", "Unpaid", "Requested", "Overdue"].map((status) => (
               <button
                 key={status}
                 onClick={() => setFilterStatus(status)}
@@ -1067,7 +1079,7 @@ export const ClientBilling = ({ user }) => {
                       <Icons.Edit className="w-5 h-5" />
                     </button>
                     <button
-                      onClick={() => handleDeleteRequest(invoice.id)}
+                      onClick={() => handleDeleteRequest(invoice)}
                       className="p-3 text-red-400 hover:text-red-600 bg-red-50 dark:bg-red-900/10 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
                       title="Delete"
                     >
@@ -1191,7 +1203,7 @@ export const ClientBilling = ({ user }) => {
                             <Icons.Edit className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => handleDeleteRequest(invoice.id)}
+                            onClick={() => handleDeleteRequest(invoice)}
                             className="text-red-400 hover:text-red-600 transition-colors"
                             title="Delete"
                           >

@@ -129,24 +129,46 @@ const verifyPassword = async (password, storedHash) => {
   };
 };
 
+const getCookieOptions = () => {
+  const isProd = process.env.NODE_ENV === "production";
+  const crossSite = process.env.CROSS_SITE_COOKIES === "true";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd && crossSite ? "none" : "lax",
+    path: "/",
+  };
+};
+
 const setAuthCookie = (res, token) => {
   res.cookie("auth_token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/",
+    ...getCookieOptions(),
     maxAge: 24 * 60 * 60 * 1000,
   });
 };
 
 const clearAuthCookie = (res) => {
-  res.clearCookie("auth_token", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/",
-  });
+  res.clearCookie("auth_token", getCookieOptions());
 };
+
+const ADMIN_ROLES = new Set(["admin", "super_admin"]);
+const STAFF_ROLES = new Set([
+  "admin",
+  "super_admin",
+  "project_manager",
+  "finance",
+]);
+const PROJECT_MANAGER_ROLES = new Set([
+  "admin",
+  "super_admin",
+  "project_manager",
+]);
+const FINANCE_ROLES = new Set(["admin", "super_admin", "finance"]);
+
+const isAdminRole = (role) => ADMIN_ROLES.has(role);
+const isStaffRole = (role) => STAFF_ROLES.has(role);
+const isProjectManagerRole = (role) => PROJECT_MANAGER_ROLES.has(role);
+const isFinanceRole = (role) => FINANCE_ROLES.has(role);
 
 const resolveRequestedRole = (requestedRole, isAdminRequest) => {
   if (!isAdminRequest) {
@@ -170,6 +192,14 @@ const resolveRequestedRole = (requestedRole, isAdminRequest) => {
 
 module.exports = {
   ENCRYPTION_PREFIX,
+  ADMIN_ROLES,
+  STAFF_ROLES,
+  PROJECT_MANAGER_ROLES,
+  FINANCE_ROLES,
+  isAdminRole,
+  isStaffRole,
+  isProjectManagerRole,
+  isFinanceRole,
   encrypt,
   decrypt,
   hashPassword,

@@ -242,14 +242,35 @@ export const AdminSubscriptions = () => {
 
   const handleExport = async () => {
     try {
-      const data = localDataService.getSubscriptions();
+      const res = await fetch(`${API_URL}/subscriptions/export`, {
+        credentials: "include",
+      });
+      if (res.ok) {
+        const csvText = await res.text();
+        const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", "subscriptions.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showNotification("Export successful");
+        return;
+      }
+
+      const data =
+        subscriptions.length > 0
+          ? subscriptions
+          : localDataService.getSubscriptions();
       const csvContent =
         "data:text/csv;charset=utf-8," +
         ["User,Email,Plan,Status,Start Date,End Date,Amount"]
           .concat(
             data.map(
               (s) =>
-                `${s.userName},${s.userEmail},${s.plan},${s.status},${s.startDate},${s.endDate},"${s.amount}"`
+                `"${s.userName || ""}","${s.userEmail || ""}","${s.plan || ""}","${s.status || ""}","${s.startDate || ""}","${s.endDate || ""}","${s.amount || ""}"`
             )
           )
           .join("\n");
@@ -399,10 +420,16 @@ export const AdminSubscriptions = () => {
                       </td>
                       <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
                         <div className="text-xs">
-                          Start: {new Date(sub.startDate).toLocaleDateString()}
+                          Start:{" "}
+                          {sub.startDate
+                            ? new Date(sub.startDate).toLocaleDateString()
+                            : "Pending"}
                         </div>
                         <div className="text-xs">
-                          End: {new Date(sub.endDate).toLocaleDateString()}
+                          End:{" "}
+                          {sub.endDate
+                            ? new Date(sub.endDate).toLocaleDateString()
+                            : "Pending"}
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">

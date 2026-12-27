@@ -112,12 +112,14 @@ describe("AdminMessages", () => {
       if (url.includes("/messages")) {
         return Promise.resolve({
           ok: true,
+          headers: { get: () => "application/json" },
           json: () => Promise.resolve(mockMessages),
         });
       }
-      if (url.includes("/users")) {
+      if (url.includes("/clients") || url.includes("/users")) {
         return Promise.resolve({
           ok: true,
+          headers: { get: () => "application/json" },
           json: () => Promise.resolve([]),
         });
       }

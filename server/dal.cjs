@@ -12,61 +12,62 @@ const {
   systemSettings,
 } = require("./db/schema.cjs");
 const { eq, desc, and, or, notInArray, sql } = require("drizzle-orm");
+const { isStaffRole } = require("./security.cjs");
 
 // Dashboard Stats
 const getDashboardStats = async () => {
   if (!db) return null;
-  console.log("Fetching dashboard stats...");
   try {
-    // 1. Total Users
-    const usersCount = await db
-      .select({ count: sql`count(*)` })
-      .from(users)
-      .then((res) => parseInt(res[0].count));
-    console.log("Users count fetched:", usersCount);
+    const [
+      usersCount,
+      activeProjectsCount,
+      pendingTicketsCount,
+      paidInvoices,
+      outstandingInvoices,
+    ] = await Promise.all([
+      db
+        .select({ count: sql`count(*)` })
+        .from(users)
+        .then((res) => parseInt(res[0].count)),
+      db
+        .select({ count: sql`count(*)` })
+        .from(projects)
+        .where(
+          sql`LOWER(COALESCE(${projects.status}, '')) NOT IN ('completed', 'rejected')`
+        )
+        .then((res) => parseInt(res[0].count)),
+      db
+        .select({ count: sql`count(*)` })
+        .from(tickets)
+        .where(
+          sql`LOWER(COALESCE(${tickets.status}, '')) NOT IN ('resolved', 'closed')`
+        )
+        .then((res) => parseInt(res[0].count)),
+      db
+        .select()
+        .from(invoices)
+        .where(sql`LOWER(COALESCE(${invoices.status}, '')) = 'paid'`),
+      db
+        .select()
+        .from(invoices)
+        .where(
+          sql`LOWER(COALESCE(${invoices.status}, '')) NOT IN ('paid', 'cancelled')`
+        ),
+    ]);
 
-    // 2. Active Projects (not completed or rejected)
-    const activeProjectsCount = await db
-      .select({ count: sql`count(*)` })
-      .from(projects)
-      .where(notInArray(projects.status, ["completed", "rejected"]))
-      .then((res) => parseInt(res[0].count));
-    console.log("Active projects fetched:", activeProjectsCount);
+    const parseAmount = (amount) => {
+      const cleanAmount = amount ? amount.replace(/[^0-9.]/g, "") : "0";
+      return parseFloat(cleanAmount) || 0;
+    };
 
-    // 3. Pending Tickets (not resolved or closed)
-    const pendingTicketsCount = await db
-      .select({ count: sql`count(*)` })
-      .from(tickets)
-      .where(notInArray(tickets.status, ["resolved", "closed"]))
-      .then((res) => parseInt(res[0].count));
-    console.log("Pending tickets fetched:", pendingTicketsCount);
-
-    // 4. Total Revenue (Sum of paid invoices)
-    const paidInvoices = await db
-      .select()
-      .from(invoices)
-      .where(or(eq(invoices.status, "paid"), eq(invoices.status, "Paid")));
-
-    const totalRevenue = paidInvoices.reduce((acc, inv) => {
-      // Remove non-numeric chars except dot
-      const cleanAmount = inv.amount ? inv.amount.replace(/[^0-9.]/g, "") : "0";
-      return acc + (parseFloat(cleanAmount) || 0);
-    }, 0);
-    console.log("Total revenue calculated:", totalRevenue);
-
-    // 5. Outstanding Revenue (Sum of invoices not paid/cancelled)
-    const outstandingInvoices = await db
-      .select()
-      .from(invoices)
-      .where(
-        notInArray(invoices.status, ["paid", "Paid", "cancelled", "Cancelled"])
-      );
-
-    const outstandingRevenue = outstandingInvoices.reduce((acc, inv) => {
-      const cleanAmount = inv.amount ? inv.amount.replace(/[^0-9.]/g, "") : "0";
-      return acc + (parseFloat(cleanAmount) || 0);
-    }, 0);
-    console.log("Outstanding revenue calculated:", outstandingRevenue);
+    const totalRevenue = paidInvoices.reduce(
+      (acc, inv) => acc + parseAmount(inv.amount),
+      0
+    );
+    const outstandingRevenue = outstandingInvoices.reduce(
+      (acc, inv) => acc + parseAmount(inv.amount),
+      0
+    );
 
     return {
       totalUsers: usersCount,
@@ -171,7 +172,7 @@ const getNotificationsByUserId = async (userId, role) => {
     eq(notifications.userId, userId),
     eq(notifications.target, "all"),
   ];
-  if (role === "admin") {
+  if (isStaffRole(role)) {
     conditions.push(eq(notifications.target, "admin"));
   }
 
@@ -267,10 +268,23 @@ module.exports = {
       .returning();
     return result[0];
   },
+  deleteUser: async (id) => {
+    if (!db) return null;
+    const result = await db
+      .delete(users)
+      .where(eq(users.id, id))
+      .returning();
+    return result[0] || null;
+  },
   getAllUsers,
   getClients,
   createProject,
   getAllProjects,
+  getProjectById: async (id) => {
+    if (!db) return null;
+    const result = await db.select().from(projects).where(eq(projects.id, id));
+    return result[0];
+  },
   getProjectsByEmail,
   getProjectsForUser,
   updateProject: async (id, data) => {
@@ -551,11 +565,12 @@ module.exports = {
       const sizeResult = await db.execute(
         sql`SELECT pg_size_pretty(pg_database_size(current_database())) as size, pg_database_size(current_database()) as raw_size`
       );
-      const dbSize = sizeResult[0]?.size || "Unknown";
+      const sizeRow = (sizeResult?.rows || sizeResult)?.[0];
+      const dbSize = sizeRow?.size || "Unknown";
 
       // Calculate a "usage percentage" based on a hypothetical limit (e.g., 500MB for free tier)
       // Neon free tier is usually 500MB.
-      const rawSize = parseInt(sizeResult[0]?.raw_size || 0);
+      const rawSize = parseInt(sizeRow?.raw_size || 0);
       const limit = 500 * 1024 * 1024; // 500MB
       const dbUsage = Math.min(Math.round((rawSize / limit) * 100), 100);
 

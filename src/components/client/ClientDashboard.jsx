@@ -15,60 +15,83 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
 
     const fetchData = async () => {
       try {
-        const [projRes, tickRes] = await Promise.all([
+        const [projRes, tickRes, invRes] = await Promise.all([
           fetch("/api/client/projects", {
             credentials: "include",
           }),
           fetch("/api/client/tickets", {
             credentials: "include",
           }),
+          fetch("/api/client/invoices", {
+            credentials: "include",
+          }),
         ]);
 
         let activeProjectsCount = 0;
         let activeTicketsCount = 0;
+        let invoicesDueAmount = 0;
         let mappedProjects = [];
 
         if (projRes.ok) {
           const data = await projRes.json();
-          mappedProjects = data.map((p) => ({
-            id: p.id,
-            title: `${p.plan} Project`,
-            status: p.status,
-            phases: [
-              // Mock phases
-              {
-                name: "Request Received",
-                status: "Completed",
-                date: new Date(p.createdAt || Date.now()).toLocaleDateString(),
-              },
-              {
-                name: "Review",
-                status: p.status === "pending" ? "In Progress" : "Completed",
-                date: "-",
-              },
-              {
-                name: "Development",
-                status: p.status === "in-progress" ? "In Progress" : "Pending",
-                date: "-",
-              },
-            ],
-          }));
-          activeProjectsCount = data.filter(
-            (p) => p.status !== "completed" && p.status !== "rejected",
-          ).length;
+          mappedProjects = data.map((p) => {
+            const st = (p.status || "pending").toLowerCase();
+            return {
+              id: p.id,
+              title: p.name || (p.plan ? `${p.plan} Project` : "Untitled Project"),
+              status: p.status,
+              phases: [
+                {
+                  name: "Request Received",
+                  status: "Completed",
+                  date: new Date(p.createdAt || Date.now()).toLocaleDateString(),
+                },
+                {
+                  name: "Review",
+                  status: st === "pending" ? "In Progress" : "Completed",
+                  date: "-",
+                },
+                {
+                  name: "Development",
+                  status:
+                    st === "completed"
+                      ? "Completed"
+                      : st === "in-progress" || st === "in progress"
+                        ? "In Progress"
+                        : "Pending",
+                  date: "-",
+                },
+              ],
+            };
+          });
+          activeProjectsCount = data.filter((p) => {
+            const st = (p.status || "").toLowerCase();
+            return st !== "completed" && st !== "rejected";
+          }).length;
           setProjects(mappedProjects);
         }
 
         if (tickRes.ok) {
           const data = await tickRes.json();
-          activeTicketsCount = data.filter(
-            (t) => t.status !== "Resolved" && t.status !== "Closed",
-          ).length;
+          activeTicketsCount = data.filter((t) => {
+            const st = (t.status || "").toLowerCase();
+            return st !== "resolved" && st !== "closed";
+          }).length;
+        }
+
+        if (invRes.ok) {
+          const invData = await invRes.json();
+          invoicesDueAmount = invData
+            .filter((inv) => {
+              const st = (inv.status || "").toLowerCase();
+              return st === "sent" || st === "unpaid" || st === "overdue";
+            })
+            .reduce((sum, inv) => sum + (parseFloat(inv.amount) || 0), 0);
         }
 
         setStats({
           activeProjects: activeProjectsCount,
-          invoicesDue: 0, // Not implemented
+          invoicesDue: invoicesDueAmount,
           tickets: activeTicketsCount,
           status: "Online",
         });
@@ -80,7 +103,7 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
     fetchData();
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
-  }, [user.email]);
+  }, [user?.email]);
 
   const statCards = [
     {
@@ -120,7 +143,7 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
             <div
               key={i}
               onClick={(e) => {
-                if (isClickable) {
+                if (isClickable && setActiveTab) {
                   e.preventDefault();
                   setActiveTab(stat.id);
                 }
