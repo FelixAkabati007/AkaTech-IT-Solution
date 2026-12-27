@@ -79,15 +79,21 @@ export default function App() {
   const { mode, cycleTheme } = useTheme();
 
   useEffect(() => {
-    // Attempt to fetch user using cookie
-    fetch("/api/auth/me", {
+    // Attempt to fetch user session without triggering 401 errors for anonymous visitors
+    fetch("/api/auth/session", {
       credentials: "include",
     })
       .then((res) => {
         if (res.ok) return res.json();
-        throw new Error("Session expired");
+        throw new Error("Session check failed");
       })
-      .then((data) => setUser(data.user))
+      .then((data) => {
+        if (data?.authenticated && data?.user) {
+          setUser(data.user);
+        } else {
+          setUser(null);
+        }
+      })
       .catch(() => {
         setUser(null);
       })
@@ -240,7 +246,7 @@ export default function App() {
               <img
                 src="/background-accent.jpg"
                 alt=""
-                className="fixed bottom-0 left-0 pointer-events-none w-[300px] md:w-[500px] opacity-100 z-0"
+                className="fixed bottom-0 left-0 pointer-events-none w-[220px] md:w-[340px] opacity-15 dark:opacity-15 z-0"
               />
               {view === "landing" && <ScrollProgress />}
               {view !== "dashboard" && (

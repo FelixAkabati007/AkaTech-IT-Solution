@@ -94,7 +94,7 @@ export const FloatingAssistant = () => {
   );
 
   return (
-    <div className="fixed bottom-5 right-5 z-[9999] flex items-center justify-center">
+    <div className="fixed bottom-5 right-5 z-[70] flex items-center justify-center">
       <AnimatePresence>
         {isHovered && (
           <motion.div

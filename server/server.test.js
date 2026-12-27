@@ -832,5 +832,26 @@ describe("Cross-Role RBAC & Workflow API", () => {
         }
       }
     });
+
+    it("returns 200 authenticated:false on GET /api/auth/session when anonymous while /api/auth/me returns 401", async () => {
+      const anonSession = await api("/api/auth/session");
+      expect(anonSession.status).toBe(200);
+      expect(anonSession.data).toEqual({ authenticated: false, user: null });
+
+      const anonMe = await api("/api/auth/me");
+      expect(anonMe.status).toBe(401);
+
+      const invalidSession = await api("/api/auth/session", {
+        token: "invalid.jwt.token",
+      });
+      expect(invalidSession.status).toBe(200);
+      expect(invalidSession.data).toEqual({ authenticated: false, user: null });
+
+      const authedSession = await api("/api/auth/session", { role: "client" });
+      expect(authedSession.status).toBe(200);
+      expect(authedSession.data.authenticated).toBe(true);
+      expect(authedSession.data.user.email).toBe("client1@example.com");
+      expect(authedSession.data.user.passwordHash).toBeUndefined();
+    });
   });
 });

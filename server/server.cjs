@@ -760,7 +760,38 @@ app.post("/api/auth/change-password", authenticateToken, async (req, res) => {
   }
 });
 
-// 0.1 Get Current User (Session Persistence)
+// 0.1 Get Current Session (Anonymous-safe check returning 200 without 401 console errors)
+app.get("/api/auth/session", async (req, res) => {
+  const token =
+    req.cookies.auth_token ||
+    (req.headers["authorization"] &&
+      req.headers["authorization"].split(" ")[1]);
+
+  if (!token) {
+    return res.json({ authenticated: false, user: null });
+  }
+
+  try {
+    const decoded = jwt.verify(token, SECRET_KEY);
+    const user = await dal.getUserById(decoded.id);
+    if (!user) {
+      return res.json({ authenticated: false, user: null });
+    }
+    const { passwordHash, ...safeUser } = user;
+    return res.json({
+      authenticated: true,
+      user: { ...safeUser, hasPassword: !!passwordHash },
+    });
+  } catch (err) {
+    if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+      return res.json({ authenticated: false, user: null });
+    }
+    console.error("Session Check Error:", err);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+// 0.1b Get Current User (Strict Session Endpoint)
 app.get("/api/auth/me", authenticateToken, async (req, res) => {
   const user = await dal.getUserById(req.user.id);
   if (!user) {

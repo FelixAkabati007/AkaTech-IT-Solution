@@ -21,7 +21,7 @@ export const Hero = () => {
   }, []);
 
   return (
-    <section className="relative min-h-screen flex items-center justify-center pt-24 pb-12 overflow-hidden bg-hero-glow-light dark:bg-hero-glow transition-colors duration-300">
+    <section className="relative min-h-screen flex items-center justify-center pt-20 pb-20 md:pb-24 overflow-hidden bg-hero-glow-light dark:bg-hero-glow transition-colors duration-300">
       <div
         className="absolute inset-0 z-0 opacity-5"
         style={{
@@ -138,7 +138,7 @@ export const Hero = () => {
               delay: 1,
             }}
             whileHover={{ scale: 1.05 }}
-            className="hidden md:flex absolute top-1/2 -right-4 md:-right-16 z-10 p-4 rounded-2xl shadow-[0_10px_40px_-10px_rgba(197,160,89,0.3)] items-center gap-4 border border-akatech-gold/30 bg-white/90 dark:bg-[#0a0a0a]/80 backdrop-blur-md group"
+            className="hidden md:flex absolute top-1/2 right-2 md:right-0 lg:right-2 xl:right-0 z-10 p-4 rounded-2xl shadow-[0_10px_40px_-10px_rgba(197,160,89,0.3)] items-center gap-4 border border-akatech-gold/30 bg-white/90 dark:bg-[#0a0a0a]/80 backdrop-blur-md group"
           >
             <div className="w-12 h-12 rounded-full border border-akatech-gold/30 p-0.5 relative overflow-hidden group-hover:border-akatech-gold transition-colors duration-500">
               <div className="absolute inset-0 bg-akatech-gold/10 animate-pulse"></div>
