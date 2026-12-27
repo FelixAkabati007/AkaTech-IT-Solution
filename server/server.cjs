@@ -154,6 +154,29 @@ app.use((req, res, next) => {
 // Health Check
 app.get("/api/health", (req, res) => res.sendStatus(200));
 app.head("/api/health", (req, res) => res.status(200).end());
+app.get("/api/health/db", async (req, res) => {
+  try {
+    const dbHealth = await dal.getSystemHealth();
+    if (!dbHealth || dbHealth.status !== "healthy") {
+      return res.status(503).json({
+        status: "unhealthy",
+        database: "disconnected",
+        error: dbHealth?.error || "Database not configured",
+      });
+    }
+    return res.json({
+      status: "healthy",
+      database: "connected",
+      latency: dbHealth.latency,
+    });
+  } catch (error) {
+    return res.status(503).json({
+      status: "unhealthy",
+      database: "error",
+      error: error.message,
+    });
+  }
+});
 
 // Rate Limiter
 const limiter = rateLimit({

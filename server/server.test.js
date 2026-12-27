@@ -429,6 +429,12 @@ beforeAll(async () => {
       outstandingRevenue: 1500,
       pendingTickets: 1,
     })),
+    getSystemHealth: vi.fn(async () => ({
+      status: "healthy",
+      latency: 4,
+      dbSize: "8 MB",
+      dbUsage: 2,
+    })),
     upsertSignupProgress: vi.fn(async (email, data, status = "draft") => {
       const record = {
         email,
@@ -852,6 +858,28 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(authedSession.data.authenticated).toBe(true);
       expect(authedSession.data.user.email).toBe("client1@example.com");
       expect(authedSession.data.user.passwordHash).toBeUndefined();
+    });
+
+    it("reports Neon DB health on GET /api/health/db and loads api/index.js cleanly under ESM", async () => {
+      const dbOk = await api("/api/health/db");
+      expect(dbOk.status).toBe(200);
+      expect(dbOk.data).toEqual({
+        status: "healthy",
+        database: "connected",
+        latency: 4,
+      });
+
+      const dalMod = require("./dal.cjs");
+      dalMod.getSystemHealth.mockResolvedValueOnce({
+        status: "unhealthy",
+        error: "DATABASE_URL missing",
+      });
+      const dbFail = await api("/api/health/db");
+      expect(dbFail.status).toBe(503);
+      expect(dbFail.data.status).toBe("unhealthy");
+
+      const vercelEntry = await import("../api/index.js");
+      expect(typeof vercelEntry.default).toBe("function");
     });
   });
 });

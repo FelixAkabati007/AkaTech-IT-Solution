@@ -1,5 +1,8 @@
 // Vercel Serverless Function Entry Point
-// This bridges Vercel's serverless environment to the Express app
+// Uses createRequire because root package.json sets "type": "module"
+import { createRequire } from "module";
+
+const require = createRequire(import.meta.url);
 const app = require("../server/server.cjs");
 
-module.exports = app;
+export default app;

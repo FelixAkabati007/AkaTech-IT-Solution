@@ -4,7 +4,11 @@ const { neon } = require("@neondatabase/serverless");
 const { drizzle: drizzleNeon } = require("drizzle-orm/neon-http");
 const schema = require("./schema.cjs");
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString =
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  process.env.POSTGRES_PRISMA_URL ||
+  process.env.DATABASE_URL_UNPOOLED;
 const isServerless =
   process.env.VERCEL === "1" || process.env.USE_NEON_HTTP === "true";
 
@@ -25,7 +29,13 @@ if (connectionString) {
     db = drizzle(pool, { schema });
   }
 } else {
-  console.warn("DATABASE_URL is not set. Database features will fail.");
+  console.warn(
+    "DATABASE_URL (or POSTGRES_URL) is not set. Database features will fail."
+  );
 }
 
-module.exports = { db };
+module.exports = {
+  db,
+  hasDatabaseUrl: Boolean(connectionString),
+  dbDriver: isServerless ? "neon-http" : "pg-pool",
+};
