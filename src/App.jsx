@@ -1,25 +1,48 @@
 import React, { useState, useEffect, Suspense, lazy } from "react";
+import { MotionConfig } from "framer-motion";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import { ToastProvider } from "@components/ui/ToastProvider";
 import { SyncStatusProvider } from "@components/ui/SyncStatusProvider";
 import { Toaster } from "react-hot-toast";
 import { ScrollProgress } from "@components/ui/ScrollProgress";
-import { ShowcaseNav } from "@components/ui/ShowcaseNav";
 import { Navbar } from "@components/layout/Navbar";
 import { Hero } from "@components/sections/Hero";
-import { Services } from "@components/sections/Services";
-import { Recommendations } from "@components/sections/Recommendations";
-import { Pricing } from "@components/sections/Pricing";
-import { Contact } from "@components/sections/Contact";
-import { Footer } from "@components/layout/Footer";
-import { AuthModal } from "@components/ui/AuthModal";
-import { FloatingAssistant } from "@components/ui/FloatingAssistant";
-import { CookieConsent } from "@components/ui/CookieConsent";
-import AdinkraBackground from "@components/ui/AdinkraBackground";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { useTheme } from "./hooks/useTheme";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
+
+// Lazy load below-the-fold sections & deferred overlays
+const Services = lazy(() =>
+  import("@components/sections/Services").then((m) => ({ default: m.Services }))
+);
+const Recommendations = lazy(() =>
+  import("@components/sections/Recommendations").then((m) => ({
+    default: m.Recommendations,
+  }))
+);
+const Pricing = lazy(() =>
+  import("@components/sections/Pricing").then((m) => ({ default: m.Pricing }))
+);
+const Contact = lazy(() =>
+  import("@components/sections/Contact").then((m) => ({ default: m.Contact }))
+);
+const Footer = lazy(() =>
+  import("@components/layout/Footer").then((m) => ({ default: m.Footer }))
+);
+const AuthModal = lazy(() =>
+  import("@components/ui/AuthModal").then((m) => ({ default: m.AuthModal }))
+);
+const FloatingAssistant = lazy(() =>
+  import("@components/ui/FloatingAssistant").then((m) => ({
+    default: m.FloatingAssistant,
+  }))
+);
+const CookieConsent = lazy(() =>
+  import("@components/ui/CookieConsent").then((m) => ({
+    default: m.CookieConsent,
+  }))
+);
 
 // Lazy load pages
 const Dashboard = lazy(() =>
@@ -216,144 +239,172 @@ export default function App() {
         }
       }}
     >
-      <div className={`min-h-screen ${mode} transition-colors duration-300`}>
-        <Analytics />
-        <SpeedInsights />
-        <ToastProvider>
-          <SyncStatusProvider>
-            <div
-              className={`text-gray-900 dark:text-white min-h-screen transition-colors duration-300 relative ${
-                view === "landing"
-                  ? "bg-neutral-950"
-                  : "bg-white dark:bg-akatech-black"
-              }`}
-            >
-              {view === "landing" && (
-                <div
-                  className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-neutral-950"
-                  aria-hidden="true"
-                >
+      <MotionConfig reducedMotion="user">
+        <div className={`min-h-screen ${mode} transition-colors duration-300`}>
+          <Analytics />
+          <SpeedInsights />
+          <ToastProvider>
+            <SyncStatusProvider>
+              <div
+                className={`text-gray-900 dark:text-white min-h-screen transition-colors duration-300 relative ${
+                  view === "landing"
+                    ? "bg-neutral-950"
+                    : "bg-white dark:bg-akatech-black"
+                }`}
+              >
+                {view === "landing" && (
+                  <div
+                    className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-neutral-950"
+                    aria-hidden="true"
+                  >
+                    <picture>
+                      <source srcSet="/akatech-hq-bg.webp" type="image/webp" />
+                      <img
+                        src="/akatech-hq-bg.jpg"
+                        alt="AkaTech IT Solutions Headquarters"
+                        width="1024"
+                        height="571"
+                        fetchPriority="high"
+                        loading="eager"
+                        decoding="async"
+                        className="w-full h-full object-cover object-center opacity-70 filter brightness-[0.70] contrast-[1.05]"
+                      />
+                    </picture>
+                    {/* Dark overlay for contrast and legibility */}
+                    <div className="absolute inset-0 bg-black/45 dark:bg-black/65"></div>
+                  </div>
+                )}
+                <picture>
+                  <source srcSet="/background-accent.webp" type="image/webp" />
                   <img
-                    src="/akatech-hq-bg.jpg"
-                    alt="AkaTech IT Solutions Headquarters"
-                    className="w-full h-full object-cover object-center opacity-70 filter brightness-[0.70] contrast-[1.05]"
+                    src="/background-accent.jpg"
+                    alt=""
+                    width="340"
+                    height="227"
+                    fetchPriority="low"
+                    decoding="async"
+                    className="fixed bottom-0 left-0 pointer-events-none w-[220px] md:w-[340px] opacity-15 dark:opacity-15 z-0"
                   />
-                  {/* Dark overlay for contrast and legibility */}
-                  <div className="absolute inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-[0.5px]"></div>
-                </div>
-              )}
-              {/* <AdinkraBackground /> */}
-              <img
-                src="/background-accent.jpg"
-                alt=""
-                className="fixed bottom-0 left-0 pointer-events-none w-[220px] md:w-[340px] opacity-15 dark:opacity-15 z-0"
-              />
-              {view === "landing" && <ScrollProgress />}
-              {view !== "dashboard" && (
-                <Navbar
-                  toggleAuth={() =>
-                    view === "dashboard"
-                      ? setView("landing")
-                      : user
-                      ? setView("dashboard")
-                      : setAuthModalOpen(true)
-                  }
-                  isLoggedIn={!!user}
-                  user={user}
-                  mode={mode}
-                  cycleTheme={cycleTheme}
-                  onViewChange={handleNavigate}
-                />
-              )}
-              {view === "dashboard" && isLoadingUser && (
-                <div className="min-h-screen flex flex-col items-center justify-center bg-white dark:bg-akatech-dark">
-                  <div className="w-12 h-12 border-4 border-akatech-gold border-t-transparent rounded-full animate-spin mb-4"></div>
-                  <p className="text-gray-500 dark:text-gray-400 text-sm font-medium tracking-wide">
-                    Authenticating session...
-                  </p>
-                </div>
-              )}
+                </picture>
+                {view === "landing" && <ScrollProgress />}
+                {view !== "dashboard" && (
+                  <Navbar
+                    toggleAuth={() =>
+                      view === "dashboard"
+                        ? setView("landing")
+                        : user
+                        ? setView("dashboard")
+                        : setAuthModalOpen(true)
+                    }
+                    isLoggedIn={!!user}
+                    user={user}
+                    mode={mode}
+                    cycleTheme={cycleTheme}
+                    onViewChange={handleNavigate}
+                  />
+                )}
+                {view === "dashboard" && isLoadingUser && (
+                  <div className="min-h-screen flex flex-col items-center justify-center bg-white dark:bg-akatech-dark">
+                    <div className="w-12 h-12 border-4 border-akatech-gold border-t-transparent rounded-full animate-spin mb-4"></div>
+                    <p className="text-gray-500 dark:text-gray-400 text-sm font-medium tracking-wide">
+                      Authenticating session...
+                    </p>
+                  </div>
+                )}
 
-              {view === "landing" && (
+                {view === "landing" && (
+                  <ErrorBoundary>
+                    <Hero />
+                    <Suspense fallback={null}>
+                      <Services />
+                      <Recommendations />
+                      <Pricing onSelectPlan={handleSelectPlan} />
+                      <Contact />
+                    </Suspense>
+                  </ErrorBoundary>
+                )}
                 <ErrorBoundary>
-                  <Hero />
-                  <Services />
-                  <Recommendations />
-                  <Pricing onSelectPlan={handleSelectPlan} />
-                  <Contact />
-                </ErrorBoundary>
-              )}
-              <ErrorBoundary>
-                <Suspense
-                  fallback={
-                    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-akatech-dark">
-                      <div className="w-12 h-12 border-4 border-akatech-gold border-t-transparent rounded-full animate-spin"></div>
-                    </div>
-                  }
-                >
-                  {view === "dashboard" && user && (
-                    <Dashboard
-                      user={user}
-                      onLogout={handleLogout}
-                      onUserUpdate={handleUserUpdate}
-                    />
-                  )}
+                  <Suspense
+                    fallback={
+                      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-akatech-dark">
+                        <div className="w-12 h-12 border-4 border-akatech-gold border-t-transparent rounded-full animate-spin"></div>
+                      </div>
+                    }
+                  >
+                    {view === "dashboard" && user && (
+                      <Dashboard
+                        user={user}
+                        onLogout={handleLogout}
+                        onUserUpdate={handleUserUpdate}
+                      />
+                    )}
 
-                  {view === "about" && <About />}
-                  {view === "components" && <ComponentsPage />}
-                  {view === "docs" && <DocsPage />}
-                  {view === "themes" && (
-                    <ThemesPage mode={mode} cycleTheme={cycleTheme} />
-                  )}
-                  {view === "performance" && <PerformancePage />}
+                    {view === "about" && <About />}
+                    {view === "components" && <ComponentsPage />}
+                    {view === "docs" && <DocsPage />}
+                    {view === "themes" && (
+                      <ThemesPage mode={mode} cycleTheme={cycleTheme} />
+                    )}
+                    {view === "performance" && <PerformancePage />}
 
-                  {view === "careers" && (
-                    <Careers onHome={() => handleNavigate("landing")} />
-                  )}
+                    {view === "careers" && (
+                      <Careers onHome={() => handleNavigate("landing")} />
+                    )}
 
-                  {view === "privacy" && (
-                    <PrivacyPolicy onHome={() => handleNavigate("landing")} />
-                  )}
+                    {view === "privacy" && (
+                      <PrivacyPolicy onHome={() => handleNavigate("landing")} />
+                    )}
 
-                  {view === "cookie" && (
-                    <CookiePolicy onHome={() => handleNavigate("landing")} />
-                  )}
+                    {view === "cookie" && (
+                      <CookiePolicy onHome={() => handleNavigate("landing")} />
+                    )}
 
-                  {view === "terms" && (
-                    <TermsOfService onHome={() => handleNavigate("landing")} />
-                  )}
+                    {view === "terms" && (
+                      <TermsOfService onHome={() => handleNavigate("landing")} />
+                    )}
 
-                  {view === "plan-completion" && selectedPlan && (
-                    <PlanCompletion
-                      plan={selectedPlan}
-                      onBack={() => handleNavigate("landing")}
-                      onNavigate={handleNavigate}
-                      onUserUpdate={handleUserUpdate}
-                    />
-                  )}
-                </Suspense>
-              </ErrorBoundary>
-              {view !== "dashboard" && <Footer onNavigate={handleNavigate} />}
-              {view === "landing" && (
-                <ErrorBoundary fallback={null}>
-                  <Suspense fallback={null}>
-                    <FloatingAssistant />
+                    {view === "plan-completion" && selectedPlan && (
+                      <PlanCompletion
+                        plan={selectedPlan}
+                        onBack={() => handleNavigate("landing")}
+                        onNavigate={handleNavigate}
+                        onUserUpdate={handleUserUpdate}
+                      />
+                    )}
                   </Suspense>
                 </ErrorBoundary>
-              )}
-              <CookieConsent />
-              <AuthModal
-                isOpen={authModalOpen}
-                onClose={() => setAuthModalOpen(false)}
-                onLogin={handleLogin}
-                onGoogleLogin={handleGoogleLogin}
-                isGoogleConfigured={isGoogleConfigured}
-              />
-              <Toaster position="top-center" />
-            </div>
-          </SyncStatusProvider>
-        </ToastProvider>
-      </div>
+                {view !== "dashboard" && (
+                  <Suspense fallback={null}>
+                    <Footer onNavigate={handleNavigate} />
+                  </Suspense>
+                )}
+                {view === "landing" && (
+                  <ErrorBoundary fallback={null}>
+                    <Suspense fallback={null}>
+                      <FloatingAssistant />
+                    </Suspense>
+                  </ErrorBoundary>
+                )}
+                <Suspense fallback={null}>
+                  <CookieConsent />
+                </Suspense>
+                {authModalOpen && (
+                  <Suspense fallback={null}>
+                    <AuthModal
+                      isOpen={authModalOpen}
+                      onClose={() => setAuthModalOpen(false)}
+                      onLogin={handleLogin}
+                      onGoogleLogin={handleGoogleLogin}
+                      isGoogleConfigured={isGoogleConfigured}
+                    />
+                  </Suspense>
+                )}
+                <Toaster position="top-center" />
+              </div>
+            </SyncStatusProvider>
+          </ToastProvider>
+        </div>
+      </MotionConfig>
     </GoogleOAuthProvider>
   );
 }

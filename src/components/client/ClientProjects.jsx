@@ -77,7 +77,11 @@ export const ClientProjects = ({ user }) => {
 
   useEffect(() => {
     fetchProjects();
-    const interval = setInterval(fetchProjects, 10000);
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchProjects();
+      }
+    }, 30000);
     return () => clearInterval(interval);
   }, [user.email]);
 

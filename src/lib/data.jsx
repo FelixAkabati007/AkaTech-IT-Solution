@@ -44,18 +44,21 @@ export const RECOMMENDATIONS = [
     name: "Kweku Adjei",
     role: "CEO, Accra Logistics",
     text: "AkaTech IT Solutions revolutionized our supply chain management. Their local understanding combined with global standards created the perfect system for us.",
+    imageWebp: "/kweku-adjei.webp",
     image: "/kweku-adjei.png",
   },
   {
     name: "Armand (Adamu) Forster",
     role: "CEO, KUMBISALY HERITAGE HOTEL AND RESTAURANT",
     text: "Collaborating with the AkaTech has been smooth and efficient. The system they delivered is stable, well‑structured, and perfectly optimized to support our growing guest and restaurant operations.",
+    imageWebp: "/armand-forster.webp",
     image: "/armand-forster.jpg",
   },
   {
     name: "Tracy Agyemang",
     role: "Owner, The Golden Spoon Bistro",
     text: "The e-commerce platform they built is not just beautiful, but incredibly functional. Our online sales have doubled since the launch.",
+    imageWebp: "/tracy-agyemang.webp",
     image: "/tracy-agyemang.png",
   },
 ];

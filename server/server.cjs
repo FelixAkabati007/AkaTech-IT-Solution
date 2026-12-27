@@ -4,6 +4,7 @@ require("dotenv").config({ path: path.join(__dirname, "../.env") });
 const cors = require("cors");
 const bodyParser = require("body-parser");
 const cookieParser = require("cookie-parser");
+const compression = require("compression");
 const jwt = require("jsonwebtoken");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
@@ -142,6 +143,7 @@ app.use(
   }),
 );
 app.use(cookieParser());
+app.use(compression());
 
 // Request Logger
 app.use((req, res, next) => {
@@ -1956,8 +1958,10 @@ app.patch("/api/client/tickets/:id", authenticateToken, async (req, res) => {
 // 6. Get Clients (for Direct Messaging - Staff only)
 app.get("/api/clients", authenticateToken, authorizeStaff, async (req, res) => {
   const clients = new Map();
-  const subscriptions = await dal.getAllSubscriptions();
-  const messages = await dal.getAllMessages();
+  const [subscriptions, messages] = await Promise.all([
+    dal.getAllSubscriptions(),
+    dal.getAllMessages(),
+  ]);
 
   // Add from subscriptions
   subscriptions.forEach((sub) => {

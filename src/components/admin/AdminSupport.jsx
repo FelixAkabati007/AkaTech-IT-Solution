@@ -20,7 +20,11 @@ export const AdminSupport = () => {
 
   useEffect(() => {
     fetchTickets();
-    const interval = setInterval(fetchTickets, 5000);
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchTickets();
+      }
+    }, 20000);
     return () => clearInterval(interval);
   }, []);
 

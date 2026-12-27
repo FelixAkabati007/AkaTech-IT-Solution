@@ -25,6 +25,7 @@ export const SyncStatusProvider = ({ children }) => {
 
   useEffect(() => {
     let pollTimer = null;
+    let bootTimer = null;
     let isCancelled = false;
 
     const checkHttpHealth = async () => {
@@ -58,18 +59,21 @@ export const SyncStatusProvider = ({ children }) => {
 
     const startHttpFallback = () => {
       if (pollTimer) return;
-      void checkHttpHealth();
+      bootTimer = setTimeout(() => {
+        void checkHttpHealth();
+      }, 400);
       pollTimer = setInterval(() => {
         if (typeof document === "undefined" || !document.hidden) {
           void checkHttpHealth();
         }
-      }, 30000);
+      }, 60000);
     };
 
     if (IS_SERVERLESS_HOST) {
       startHttpFallback();
       return () => {
         isCancelled = true;
+        if (bootTimer) clearTimeout(bootTimer);
         if (pollTimer) clearInterval(pollTimer);
       };
     }
@@ -140,6 +144,7 @@ export const SyncStatusProvider = ({ children }) => {
 
     return () => {
       isCancelled = true;
+      if (bootTimer) clearTimeout(bootTimer);
       if (pollTimer) clearInterval(pollTimer);
       newSocket.disconnect();
     };

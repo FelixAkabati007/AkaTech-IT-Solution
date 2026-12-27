@@ -298,4 +298,8 @@
       scrollbar-width: none;
     }
   }
+  .deferred-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 720px;
+  }
 }

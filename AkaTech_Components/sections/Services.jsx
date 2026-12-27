@@ -3,14 +3,14 @@ import { SERVICES } from "@lib/data";
 export const Services = () => (
   <section
     id="services"
-    className="py-16 md:py-24 bg-white/75 dark:bg-black/60 backdrop-blur-md relative transition-colors duration-500"
+    className="deferred-section py-16 md:py-24 bg-white/95 dark:bg-black/90 relative transition-colors duration-300"
   >
     <div className="container mx-auto">
       <div className="text-center mb-12 md:mb-20">
         <span className="text-akatech-gold text-xs font-bold tracking-[0.2em] uppercase mb-3 block">
           What We Offer
         </span>
-        <h2 className="text-3xl md:text-4xl font-serif text-gray-900 dark:text-white transition-colors duration-500">
+        <h2 className="text-3xl md:text-4xl font-serif text-gray-900 dark:text-white transition-colors duration-300">
           Our Expertise
         </h2>
         <div className="w-24 h-1 bg-gold-gradient mx-auto mt-6"></div>
@@ -20,7 +20,7 @@ export const Services = () => (
         {SERVICES.map((service, idx) => (
           <div
             key={idx}
-            className="group p-6 md:p-8 border border-gray-200/80 dark:border-white/10 bg-white/85 dark:bg-akatech-dark/85 backdrop-blur-md hover:border-akatech-gold/40 transition-all duration-500 hover:-translate-y-2 relative overflow-hidden shadow-lg dark:shadow-none rounded-xl"
+            className="group p-6 md:p-8 border border-gray-200/80 dark:border-white/10 bg-white dark:bg-akatech-dark hover:border-akatech-gold/40 transition-all duration-300 hover:-translate-y-2 relative overflow-hidden shadow-lg dark:shadow-none rounded-xl"
           >
             <div className="absolute top-0 left-0 w-full h-1 bg-gold-gradient transform -translate-x-full group-hover:translate-x-0 transition-transform duration-500"></div>
             <div className="mb-6 flex items-center justify-between">

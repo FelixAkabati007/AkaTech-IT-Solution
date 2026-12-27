@@ -101,7 +101,11 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
     };
 
     fetchData();
-    const interval = setInterval(fetchData, 10000);
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchData();
+      }
+    }, 30000);
     return () => clearInterval(interval);
   }, [user?.email]);
 

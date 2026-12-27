@@ -34,8 +34,12 @@ export const ClientSupport = ({ user }) => {
   useEffect(() => {
     fetchTickets();
 
-    // Poll for updates (simple real-time simulation)
-    const interval = setInterval(fetchTickets, 5000);
+    // Poll for updates when tab is visible
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchTickets();
+      }
+    }, 20000);
     return () => clearInterval(interval);
   }, [user.email]);
 

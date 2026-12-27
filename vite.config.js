@@ -42,7 +42,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          vendor: ["react", "react-dom", "framer-motion"],
+          vendor: ["react", "react-dom"],
+          motion: ["framer-motion"],
           ui: ["lucide-react", "clsx", "tailwind-merge"],
           spline: ["@splinetool/react-spline", "@splinetool/runtime"],
           pdf: ["jspdf"],

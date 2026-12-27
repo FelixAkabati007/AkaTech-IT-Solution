@@ -189,9 +189,13 @@ const createAuditLog = async (logData) => {
   await db.insert(auditLogs).values(logData);
 };
 
-const getAllAuditLogs = async () => {
+const getAllAuditLogs = async (limit = 200) => {
   if (!db) return [];
-  return await db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt));
+  return await db
+    .select()
+    .from(auditLogs)
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(limit);
 };
 
 // Signup Progress
@@ -557,14 +561,14 @@ module.exports = {
     if (!db) return null;
     try {
       const start = Date.now();
-      // Simple query to check DB connection and latency
-      await db.execute(sql`SELECT 1`);
+      // Execute ping and DB size query in parallel to halve round-trip latency
+      const [, sizeResult] = await Promise.all([
+        db.execute(sql`SELECT 1`),
+        db.execute(
+          sql`SELECT pg_size_pretty(pg_database_size(current_database())) as size, pg_database_size(current_database()) as raw_size`
+        ),
+      ]);
       const latency = Date.now() - start;
-
-      // Get DB Size (Postgres specific)
-      const sizeResult = await db.execute(
-        sql`SELECT pg_size_pretty(pg_database_size(current_database())) as size, pg_database_size(current_database()) as raw_size`
-      );
       const sizeRow = (sizeResult?.rows || sizeResult)?.[0];
       const dbSize = sizeRow?.size || "Unknown";
 

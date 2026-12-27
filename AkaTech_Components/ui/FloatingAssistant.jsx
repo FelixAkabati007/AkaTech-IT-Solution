@@ -34,6 +34,7 @@ const Spline = React.lazy(() => import("@splinetool/react-spline"));
 
 export const FloatingAssistant = () => {
   const [isHovered, setIsHovered] = useState(false);
+  const [enable3D, setEnable3D] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -87,6 +88,13 @@ export const FloatingAssistant = () => {
     );
   };
 
+  const handleIntent = () => {
+    setIsHovered(true);
+    if (!enable3D && !hasError && !isMobile && online) {
+      setEnable3D(true);
+    }
+  };
+
   const fallbackBotIcon = (
     <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-akatech-gold/10 to-akatech-gold/30 dark:from-akatech-gold/20 dark:to-akatech-gold/5 text-akatech-gold">
       <Icons.Bot size={32} />
@@ -111,37 +119,19 @@ export const FloatingAssistant = () => {
 
       <motion.button
         onClick={handleClick}
-        onMouseEnter={() => setIsHovered(true)}
+        onMouseEnter={handleIntent}
+        onFocus={handleIntent}
         onMouseLeave={() => setIsHovered(false)}
-        whileHover={{ scale: 1.1 }}
-        whileTap={{ scale: 0.9 }}
-        animate={{
-          y: [0, -5, 0],
-          boxShadow: [
-            "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-            "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)",
-            "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-            "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-          ],
-        }}
-        transition={{
-          y: {
-            duration: 2,
-            repeat: Infinity,
-            ease: "easeInOut",
-          },
-          scale: {
-            duration: 0.3,
-            ease: "easeOut",
-          },
-        }}
+        whileHover={{ scale: 1.08 }}
+        whileTap={{ scale: 0.94 }}
+        transition={{ duration: 0.2, ease: "easeOut" }}
         className="relative w-16 h-16 md:w-20 md:h-20 rounded-full bg-white dark:bg-gray-800 shadow-2xl border-2 border-akatech-gold/20 overflow-hidden cursor-pointer group"
         aria-label="Chat with our AI Assistant on WhatsApp"
       >
         <div className="absolute inset-0 bg-gradient-to-tr from-akatech-gold/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
 
-        {/* Spline Viewer with Error Boundary */}
-        {hasError || isMobile || !online ? (
+        {/* Spline Viewer deferred until hover/focus so 4MB 3D physics runtime does not block initial page load */}
+        {!enable3D || hasError || isMobile || !online ? (
           fallbackBotIcon
         ) : (
           <div className="relative w-full h-full">
