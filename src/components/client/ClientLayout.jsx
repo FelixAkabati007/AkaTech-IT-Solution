@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { Logo } from "@components/ui/Logo";
 import { ConnectionStatus } from "../shared/ConnectionStatus";
+import { ErrorBoundary } from "../shared/ErrorBoundary";
 import { ClientDashboard } from "./ClientDashboard";
 import { ClientProjects } from "./ClientProjects";
 import { ClientBilling } from "./ClientBilling";
@@ -15,6 +16,7 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const hasCheckedInitialInvoices = useRef(false);
   const { socket } = useSyncStatus();
 
   // Notification State
@@ -71,10 +73,11 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
     };
   }, [socket, user]);
 
-  // Check for unpaid invoices and redirect
+  // Check for unpaid invoices once on initial portal load
   useEffect(() => {
+    if (!user || hasCheckedInitialInvoices.current) return;
+    hasCheckedInitialInvoices.current = true;
     const checkInvoices = async () => {
-      if (!user) return;
       try {
         const res = await fetch("/api/client/invoices", {
           credentials: "include",
@@ -105,7 +108,7 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
     { id: "profile", label: "Profile", icon: Icons.User },
   ];
 
-  const renderContent = () => {
+  const renderTabBody = () => {
     switch (activeTab) {
       case "dashboard":
         return (
@@ -133,6 +136,12 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
         );
     }
   };
+
+  const renderContent = () => (
+    <ErrorBoundary>
+      {renderTabBody()}
+    </ErrorBoundary>
+  );
 
   return (
     <div className="min-h-screen bg-gray-100 dark:bg-akatech-dark flex overflow-hidden">

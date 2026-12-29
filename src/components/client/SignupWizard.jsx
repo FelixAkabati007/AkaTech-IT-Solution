@@ -80,11 +80,21 @@ const StepSignup = ({ onVerify, loading }) => {
               className="text-sm text-gray-600 dark:text-gray-300 cursor-pointer"
             >
               I agree to the{" "}
-              <a href="#" className="text-akatech-gold hover:underline p-1">
+              <a
+                href="/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-akatech-gold hover:underline p-1"
+              >
                 Terms of Service
               </a>{" "}
               and{" "}
-              <a href="#" className="text-akatech-gold hover:underline p-1">
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-akatech-gold hover:underline p-1"
+              >
                 Privacy Policy
               </a>
               . I understand that my account is subject to approval.
@@ -445,11 +455,21 @@ const StepConfirmation = ({
           className="text-sm text-gray-600 dark:text-gray-300 cursor-pointer"
         >
           I agree to the{" "}
-          <a href="#" className="text-akatech-gold hover:underline p-1">
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-akatech-gold hover:underline p-1"
+          >
             Terms of Service
           </a>{" "}
           and{" "}
-          <a href="#" className="text-akatech-gold hover:underline p-1">
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-akatech-gold hover:underline p-1"
+          >
             Privacy Policy
           </a>
           . I understand that this information will be securely stored and used

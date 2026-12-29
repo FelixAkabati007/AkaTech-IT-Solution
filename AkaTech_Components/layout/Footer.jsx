@@ -24,7 +24,7 @@ export const Footer = ({ onNavigate }) => (
           Akatechitsolutions@outlook.com
         </a>
         <p className="text-gray-500 dark:text-gray-700 text-[10px] mt-4 uppercase tracking-widest transition-colors duration-500">
-          © 2023 AkaTech IT Solutions. All Rights Reserved.
+          © 2023–{new Date().getFullYear()} AkaTech IT Solutions. All Rights Reserved.
         </p>
       </div>
       <div>
@@ -34,10 +34,10 @@ export const Footer = ({ onNavigate }) => (
         <ul className="space-y-3 text-xs text-gray-500">
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/#services"
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate("landing");
+                onNavigate("services");
               }}
             >
               Web Development
@@ -45,10 +45,10 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/#services"
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate("landing");
+                onNavigate("services");
               }}
             >
               System Architecture
@@ -56,10 +56,10 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/#services"
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate("landing");
+                onNavigate("services");
               }}
             >
               POS Systems
@@ -67,10 +67,10 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/#services"
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate("landing");
+                onNavigate("services");
               }}
             >
               Graphic Design
@@ -85,7 +85,7 @@ export const Footer = ({ onNavigate }) => (
         <ul className="space-y-3 text-xs text-gray-500">
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("landing");
@@ -97,7 +97,7 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/#contact"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("contact");
@@ -113,29 +113,45 @@ export const Footer = ({ onNavigate }) => (
             </span>
             <div className="flex gap-3 justify-center md:justify-start">
               <a
-                href="#"
-                aria-label="Facebook"
+                href="/#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate("contact");
+                }}
+                aria-label="Connect via Contact (Facebook)"
                 className="hover:text-akatech-gold transition text-gray-500 dark:text-gray-400"
               >
                 <Icons.Facebook size={16} />
               </a>
               <a
-                href="#"
-                aria-label="Twitter"
+                href="/#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate("contact");
+                }}
+                aria-label="Connect via Contact (Twitter)"
                 className="hover:text-akatech-gold transition text-gray-500 dark:text-gray-400"
               >
                 <Icons.Twitter size={16} />
               </a>
               <a
-                href="#"
-                aria-label="Instagram"
+                href="/#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate("contact");
+                }}
+                aria-label="Connect via Contact (Instagram)"
                 className="hover:text-akatech-gold transition text-gray-500 dark:text-gray-400"
               >
                 <Icons.Instagram size={16} />
               </a>
               <a
-                href="#"
-                aria-label="LinkedIn"
+                href="/#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate("contact");
+                }}
+                aria-label="Connect via Contact (LinkedIn)"
                 className="hover:text-akatech-gold transition text-gray-500 dark:text-gray-400"
               >
                 <Icons.Linkedin size={16} />
@@ -151,10 +167,10 @@ export const Footer = ({ onNavigate }) => (
         <ul className="space-y-3 text-xs text-gray-500">
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/about"
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate("landing");
+                onNavigate("about");
               }}
             >
               About Us
@@ -162,18 +178,18 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/docs"
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate("about");
+                onNavigate("docs");
               }}
             >
-              About
+              Documentation
             </a>
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/careers"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("careers");
@@ -184,7 +200,7 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/#contact"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("contact");
@@ -203,7 +219,7 @@ export const Footer = ({ onNavigate }) => (
         <ul className="space-y-3 text-xs text-gray-500">
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/privacy"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("privacy");
@@ -214,7 +230,7 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/terms"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("terms");
@@ -226,7 +242,7 @@ export const Footer = ({ onNavigate }) => (
           </li>
           <li className="hover:text-akatech-gold cursor-pointer transition">
             <a
-              href="#"
+              href="/cookie"
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate("cookie");

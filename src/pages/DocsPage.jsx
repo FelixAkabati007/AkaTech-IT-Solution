@@ -1,10 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
 import { jsPDF } from "jspdf";
 
 export const DocsPage = () => {
+  const [showWalkthrough, setShowWalkthrough] = useState(false);
+
   return (
     <section className="py-16 md:py-20 bg-gray-50 dark:bg-akatech-card border-t border-gray-200 dark:border-white/5">
-      <div className="container mx-auto">
+      <div className="container mx-auto px-4">
         <h2 className="text-3xl md:text-4xl font-serif text-gray-900 dark:text-white mb-6">
           Onboarding & Purchase Guide
         </h2>
@@ -98,9 +100,7 @@ export const DocsPage = () => {
   user?: { name?: string; avatar?: string } | null;
   mode: 'system' | 'light' | 'dark';
   cycleTheme: () => void;
-  onViewChange: (view: 'landing' | 'portfolio') => void;
-  icons?: { Sun?: Comp; Moon?: Comp; Monitor?: Comp; Menu?: Comp; X?: Comp };
-  logo?: React.ReactNode;
+  onViewChange: (view: 'landing' | 'about' | 'contact' | 'pricing' | 'services') => void;
 }`}</code>
             </pre>
           </div>
@@ -132,8 +132,9 @@ export const DocsPage = () => {
             </p>
           </div>
         </div>
-        <div className="mt-10 flex gap-4">
+        <div className="mt-10 flex flex-wrap gap-4">
           <button
+            type="button"
             onClick={() => {
               const doc = new jsPDF();
               doc.setFontSize(16);
@@ -164,28 +165,63 @@ export const DocsPage = () => {
               });
               doc.save("akatech-onboarding-guide.pdf");
             }}
-            className="px-4 py-2 rounded-lg bg-akatech-gold text-white text-sm font-bold"
+            className="px-4 py-2 rounded-lg bg-akatech-gold text-black text-sm font-bold hover:opacity-90 transition"
             aria-label="Generate PDF of this guide"
           >
             Download PDF
           </button>
           <button
-            className="px-4 py-2 rounded-lg border border-gray-200 dark:border-white/10 text-sm font-bold"
-            aria-label="Play onboarding walkthrough"
+            type="button"
+            onClick={() => setShowWalkthrough((prev) => !prev)}
+            className="px-4 py-2 rounded-lg border border-gray-300 dark:border-white/20 text-sm font-bold text-gray-900 dark:text-white hover:border-akatech-gold transition"
+            aria-label="Toggle onboarding walkthrough"
+            aria-expanded={showWalkthrough}
           >
-            Play Walkthrough
+            {showWalkthrough ? "Hide Walkthrough" : "View Interactive Walkthrough"}
           </button>
         </div>
-        <div className="mt-6">
-          <video
-            controls
-            className="w-full rounded-xl border border-gray-200 dark:border-white/10"
-            aria-label="Video walkthrough of the purchase process"
-          >
-            <source src="/assets/walkthrough.mp4" type="video/mp4" />
-            Your browser does not support the video tag.
-          </video>
-        </div>
+        {showWalkthrough && (
+          <div className="mt-6 p-6 bg-white dark:bg-akatech-dark rounded-xl border border-akatech-gold/30 space-y-4">
+            <h3 className="font-serif font-bold text-lg text-gray-900 dark:text-white">
+              Interactive Purchase & Activation Walkthrough
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+              <div className="p-4 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10">
+                <div className="text-xs font-bold uppercase text-akatech-gold mb-1">
+                  Phase 1
+                </div>
+                <div className="font-bold text-gray-900 dark:text-white mb-1">
+                  Select Package & Verify Google
+                </div>
+                <p className="text-gray-600 dark:text-gray-400 text-xs">
+                  Pick a plan on the Pricing section and authenticate securely with your Google account.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10">
+                <div className="text-xs font-bold uppercase text-akatech-gold mb-1">
+                  Phase 2
+                </div>
+                <div className="font-bold text-gray-900 dark:text-white mb-1">
+                  Submit Scope & Receive Invoice
+                </div>
+                <p className="text-gray-600 dark:text-gray-400 text-xs">
+                  Confirm project details in the wizard to generate an itemized invoice in your Client Portal.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10">
+                <div className="text-xs font-bold uppercase text-akatech-gold mb-1">
+                  Phase 3
+                </div>
+                <div className="font-bold text-gray-900 dark:text-white mb-1">
+                  Pay & Track Real-Time Progress
+                </div>
+                <p className="text-gray-600 dark:text-gray-400 text-xs">
+                  Settle via MTN MoMo or Bank Transfer; your subscription and project activate automatically.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

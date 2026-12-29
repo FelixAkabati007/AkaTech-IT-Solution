@@ -250,10 +250,14 @@ export const SearchButton = ({
                         {results.map((result, idx) => (
                           <button
                             key={idx}
+                            type="button"
                             className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors truncate"
                             onClick={() => {
                               setQuery(result.title || result);
-                              handleSearch(result.title || result, "manual");
+                              setIsOpen(false);
+                              if (onSearch) {
+                                onSearch(result.title || result, "select", result);
+                              }
                             }}
                           >
                             {result.title || result}

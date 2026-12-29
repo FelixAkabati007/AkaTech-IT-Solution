@@ -19,7 +19,18 @@ Object.defineProperty(window, "matchMedia", {
 
 describe("App Root Component", () => {
   it("renders landing page elements without crashing", async () => {
+    window.history.pushState({}, "", "/");
     const { container } = render(<App />);
     expect(container).toBeTruthy();
+  });
+
+  it("resolves direct SPA paths and renders 404 for unknown routes", async () => {
+    window.history.pushState({}, "", "/privacy");
+    render(<App />);
+    expect(await screen.findByText(/Privacy Policy/i)).toBeInTheDocument();
+
+    window.history.pushState({}, "", "/does-not-exist");
+    render(<App />);
+    expect(await screen.findByText(/Page Not Found/i)).toBeInTheDocument();
   });
 });

@@ -1123,5 +1123,23 @@ describe("Cross-Role RBAC & Workflow API", () => {
         }
       }
     });
+
+    it("returns structured JSON 404 for unknown /api routes and full system-health fields", async () => {
+      const unknownApi = await api("/api/non-existent-endpoint");
+      expect(unknownApi.status).toBe(404);
+      expect(unknownApi.data).toMatchObject({
+        error: "Not Found",
+      });
+
+      const sysHealth = await api("/api/admin/system-health", {
+        role: "admin",
+      });
+      expect(sysHealth.status).toBe(200);
+      expect(typeof sysHealth.data.serverLoad).toBe("number");
+      expect(typeof sysHealth.data.memoryUsage).toBe("number");
+      expect(typeof sysHealth.data.databaseStorage).toBe("number");
+      expect(sysHealth.data.server).toBeDefined();
+      expect(sysHealth.data.database).toBeDefined();
+    });
   });
 });

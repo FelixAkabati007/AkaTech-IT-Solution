@@ -92,14 +92,112 @@ const PlanCompletion = lazy(() =>
     default: module.PlanCompletion,
   }))
 );
+const ShowcaseNav = lazy(() =>
+  import("@components/ui/ShowcaseNav").then((module) => ({
+    default: module.ShowcaseNav,
+  }))
+);
+
+const VIEW_PATHS = {
+  landing: "/",
+  dashboard: "/dashboard",
+  about: "/about",
+  careers: "/careers",
+  privacy: "/privacy",
+  cookie: "/cookie",
+  terms: "/terms",
+  docs: "/docs",
+  components: "/components",
+  themes: "/themes",
+  performance: "/performance",
+  "plan-completion": "/plan-completion",
+};
+
+const SECTION_TARGETS = new Set(["services", "pricing", "contact"]);
+const SHOWCASE_VIEWS = new Set(["components", "docs", "themes", "performance"]);
+
+const resolveRouteFromLocation = () => {
+  if (typeof window === "undefined") {
+    return { view: "landing", section: null };
+  }
+  const rawPath = window.location.pathname.replace(/\/+$/, "").toLowerCase() || "/";
+  const hashTarget = window.location.hash.replace(/^#/, "").toLowerCase();
+
+  if (rawPath === "/") {
+    return {
+      view: "landing",
+      section: SECTION_TARGETS.has(hashTarget) ? hashTarget : null,
+    };
+  }
+
+  const slug = rawPath.slice(1);
+  if (SECTION_TARGETS.has(slug)) {
+    return { view: "landing", section: slug };
+  }
+  if (slug === "portfolio") {
+    return { view: "about", section: null };
+  }
+  if (Object.prototype.hasOwnProperty.call(VIEW_PATHS, slug)) {
+    return { view: slug, section: null };
+  }
+  return { view: "not-found", section: null };
+};
+
+const scrollToSectionById = (sectionId) => {
+  if (typeof document === "undefined" || !sectionId) return;
+  let attempts = 0;
+  const tryScroll = () => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    attempts += 1;
+    if (attempts < 15) {
+      setTimeout(tryScroll, 80);
+    }
+  };
+  setTimeout(tryScroll, 60);
+};
 
 export default function App() {
-  const [view, setView] = useState("landing"); // landing | dashboard | portfolio | plan-completion | careers | privacy | cookie | terms
+  const initialRoute = resolveRouteFromLocation();
+  const [view, setView] = useState(initialRoute.view);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [user, setUser] = useState(null);
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState(null);
   const { mode, cycleTheme } = useTheme();
+
+  const syncBrowserHistory = (nextView, hash = "") => {
+    if (typeof window === "undefined") return;
+    const basePath = VIEW_PATHS[nextView] || "/";
+    const targetUrl = `${basePath}${hash ? `#${hash}` : ""}`;
+    if (
+      `${window.location.pathname}${window.location.hash}` !== targetUrl
+    ) {
+      window.history.pushState({ view: nextView, hash }, "", targetUrl);
+    }
+  };
+
+  useEffect(() => {
+    if (initialRoute.section) {
+      scrollToSectionById(initialRoute.section);
+    }
+
+    const handlePopState = () => {
+      const next = resolveRouteFromLocation();
+      setView(next.view);
+      if (next.section) {
+        scrollToSectionById(next.section);
+      } else {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     const params =
@@ -136,6 +234,7 @@ export default function App() {
           if (oauthResult === "google_success") {
             setAuthModalOpen(false);
             setView("dashboard");
+            syncBrowserHistory("dashboard");
           }
         } else {
           setUser(null);
@@ -153,6 +252,7 @@ export default function App() {
   useEffect(() => {
     if (view === "dashboard" && !user && !isLoadingUser) {
       setView("landing");
+      syncBrowserHistory("landing");
       setAuthModalOpen(true);
     }
   }, [view, user, isLoadingUser]);
@@ -178,6 +278,7 @@ export default function App() {
         // Correctly route to dashboard for both admin and client
         // The Dashboard component handles the inner routing based on role
         setView("dashboard");
+        syncBrowserHistory("dashboard");
       });
   };
 
@@ -190,6 +291,7 @@ export default function App() {
       .then(() => {
         setUser(null);
         setView("landing");
+        syncBrowserHistory("landing");
       })
       .catch((err) => console.error("Logout failed", err));
   };
@@ -197,13 +299,35 @@ export default function App() {
   const handleSelectPlan = (plan) => {
     setSelectedPlan(plan);
     setView("plan-completion");
+    syncBrowserHistory("plan-completion");
     window.scrollTo(0, 0);
   };
 
-  const handleNavigate = (newView) => {
-    setView(newView);
+  const handleNavigate = (target) => {
+    const normalized = (target || "landing").toLowerCase();
+    if (SECTION_TARGETS.has(normalized)) {
+      setView("landing");
+      syncBrowserHistory("landing", normalized);
+      scrollToSectionById(normalized);
+      return;
+    }
+
+    const mappedView = normalized === "portfolio" ? "about" : normalized;
+    const nextView = Object.prototype.hasOwnProperty.call(VIEW_PATHS, mappedView)
+      ? mappedView
+      : "not-found";
+
+    if (nextView === "dashboard" && !user && !isLoadingUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    setView(nextView);
+    if (nextView !== "not-found") {
+      syncBrowserHistory(nextView);
+    }
     window.scrollTo(0, 0);
-    if (newView !== "plan-completion") setSelectedPlan(null);
+    if (nextView !== "plan-completion") setSelectedPlan(null);
   };
 
   const handleGoogleLogin = (oauthResponse) => {
@@ -242,6 +366,7 @@ export default function App() {
         setUser(data.user);
         setAuthModalOpen(false);
         setView("dashboard");
+        syncBrowserHistory("dashboard");
         return data.user;
       });
   };
@@ -318,9 +443,9 @@ export default function App() {
                   <Navbar
                     toggleAuth={() =>
                       view === "dashboard"
-                        ? setView("landing")
+                        ? handleNavigate("landing")
                         : user
-                        ? setView("dashboard")
+                        ? handleNavigate("dashboard")
                         : setAuthModalOpen(true)
                     }
                     isLoggedIn={!!user}
@@ -358,6 +483,12 @@ export default function App() {
                       </div>
                     }
                   >
+                    {SHOWCASE_VIEWS.has(view) && (
+                      <div className="pt-20">
+                        <ShowcaseNav onNavigate={handleNavigate} active={view} />
+                      </div>
+                    )}
+
                     {view === "dashboard" && user && (
                       <Dashboard
                         user={user}
@@ -366,7 +497,9 @@ export default function App() {
                       />
                     )}
 
-                    {view === "about" && <About />}
+                    {view === "about" && (
+                      <About user={user} onNavigate={handleNavigate} />
+                    )}
                     {view === "components" && <ComponentsPage />}
                     {view === "docs" && <DocsPage />}
                     {view === "themes" && (
@@ -390,13 +523,33 @@ export default function App() {
                       <TermsOfService onHome={() => handleNavigate("landing")} />
                     )}
 
-                    {view === "plan-completion" && selectedPlan && (
+                    {view === "plan-completion" && (
                       <PlanCompletion
                         plan={selectedPlan}
-                        onBack={() => handleNavigate("landing")}
+                        onBack={() => handleNavigate("pricing")}
                         onNavigate={handleNavigate}
                         onUserUpdate={handleUserUpdate}
                       />
+                    )}
+
+                    {view === "not-found" && (
+                      <section className="min-h-[70vh] flex flex-col items-center justify-center px-4 pt-28 pb-16 text-center">
+                        <span className="text-akatech-gold text-xs font-bold uppercase tracking-[0.3em] mb-3">
+                          404 — Route Not Found
+                        </span>
+                        <h1 className="text-4xl md:text-5xl font-serif text-gray-900 dark:text-white mb-4">
+                          Page Not Found
+                        </h1>
+                        <p className="text-gray-600 dark:text-gray-400 max-w-md mb-8 text-sm">
+                          The page you requested does not exist or has moved. Use the button below to return to the AkaTech home page.
+                        </p>
+                        <button
+                          onClick={() => handleNavigate("landing")}
+                          className="bg-gold-gradient text-black font-bold px-8 py-3 uppercase tracking-widest text-xs hover:opacity-90 transition shadow-lg"
+                        >
+                          Return Home
+                        </button>
+                      </section>
                     )}
                   </Suspense>
                 </ErrorBoundary>

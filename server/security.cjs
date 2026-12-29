@@ -59,19 +59,24 @@ const decrypt = (value) => {
       throw new Error("Invalid encrypted payload format");
     }
 
-    const decipher = crypto.createDecipheriv(
-      "aes-256-gcm",
-      getEncryptionKey(),
-      Buffer.from(ivB64, "base64"),
-    );
-    decipher.setAuthTag(Buffer.from(authTagB64, "base64"));
+    try {
+      const decipher = crypto.createDecipheriv(
+        "aes-256-gcm",
+        getEncryptionKey(),
+        Buffer.from(ivB64, "base64"),
+      );
+      decipher.setAuthTag(Buffer.from(authTagB64, "base64"));
 
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(encryptedB64, "base64")),
-      decipher.final(),
-    ]);
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(encryptedB64, "base64")),
+        decipher.final(),
+      ]);
 
-    return decrypted.toString("utf8");
+      return decrypted.toString("utf8");
+    } catch (err) {
+      console.warn("Decryption failed (key mismatch or corrupted payload):", err.message);
+      return "[Encrypted data unavailable]";
+    }
   }
 
   // Backward compatibility for legacy Base64-obfuscated values.

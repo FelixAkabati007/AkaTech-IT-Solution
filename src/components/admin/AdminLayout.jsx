@@ -1,23 +1,40 @@
-import React, { useState, Suspense } from "react";
+import React, { useState, Suspense, lazy } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { Logo } from "@components/ui/Logo";
 import { ConnectionStatus } from "../shared/ConnectionStatus";
+import { ErrorBoundary } from "../shared/ErrorBoundary";
 import {
   useSyncStatus,
   SyncStatusIndicator,
 } from "../../hooks/useSyncStatus.jsx";
 
 import { AdminDashboard } from "./AdminDashboard";
-import { AdminClients } from "./AdminClients";
-import { AdminBilling } from "./AdminBilling";
-import { AdminSupport } from "./AdminSupport";
-import { AdminSettings } from "./AdminSettings";
-import { AdminProfile } from "./AdminProfile";
-import { AdminProjects } from "./AdminProjects";
-import { AdminMessages } from "./AdminMessages";
-import { AdminSubscriptions } from "./AdminSubscriptions";
-import AdminNotifications from "./AdminNotifications";
+const AdminClients = lazy(() =>
+  import("./AdminClients").then((m) => ({ default: m.AdminClients }))
+);
+const AdminBilling = lazy(() =>
+  import("./AdminBilling").then((m) => ({ default: m.AdminBilling }))
+);
+const AdminSupport = lazy(() =>
+  import("./AdminSupport").then((m) => ({ default: m.AdminSupport }))
+);
+const AdminSettings = lazy(() =>
+  import("./AdminSettings").then((m) => ({ default: m.AdminSettings }))
+);
+const AdminProfile = lazy(() =>
+  import("./AdminProfile").then((m) => ({ default: m.AdminProfile }))
+);
+const AdminProjects = lazy(() =>
+  import("./AdminProjects").then((m) => ({ default: m.AdminProjects }))
+);
+const AdminMessages = lazy(() =>
+  import("./AdminMessages").then((m) => ({ default: m.AdminMessages }))
+);
+const AdminSubscriptions = lazy(() =>
+  import("./AdminSubscriptions").then((m) => ({ default: m.AdminSubscriptions }))
+);
+const AdminNotifications = lazy(() => import("./AdminNotifications"));
 
 export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -48,7 +65,7 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const componentIds = menuItems.map((item) => item.id);
   const syncStatuses = useSyncStatus(componentIds);
 
-  const renderContent = () => {
+  const renderTabBody = () => {
     switch (activeTab) {
       case "dashboard":
         return <AdminDashboard user={user} />;
@@ -74,6 +91,20 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
         return <AdminDashboard user={user} />;
     }
   };
+
+  const renderContent = () => (
+    <ErrorBoundary>
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center py-20">
+            <div className="w-8 h-8 border-2 border-akatech-gold border-t-transparent rounded-full animate-spin" />
+          </div>
+        }
+      >
+        {renderTabBody()}
+      </Suspense>
+    </ErrorBoundary>
+  );
 
   return (
     <div className="min-h-screen bg-gray-100 dark:bg-akatech-dark flex overflow-hidden">

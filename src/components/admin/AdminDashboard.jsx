@@ -54,7 +54,8 @@ export const AdminDashboard = () => {
               Math.max(
                 0,
                 Number(
-                  healthData.serverLoad ??
+                  healthData.server?.load ??
+                    healthData.serverLoad ??
                     healthData.cpuLoad ??
                     healthData.load ??
                     24
@@ -66,7 +67,8 @@ export const AdminDashboard = () => {
               Math.max(
                 0,
                 Number(
-                  healthData.memoryUsage ??
+                  healthData.server?.memory ??
+                    healthData.memoryUsage ??
                     healthData.memory?.percentage ??
                     healthData.memory ??
                     58
@@ -78,7 +80,8 @@ export const AdminDashboard = () => {
               Math.max(
                 0,
                 Number(
-                  healthData.databaseStorage ??
+                  healthData.database?.dbUsage ??
+                    healthData.databaseStorage ??
                     healthData.dbStorage ??
                     healthData.storage ??
                     45

@@ -1,14 +1,18 @@
 import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { PORTFOLIO_DATA } from "../lib/data";
 
-export const About = () => {
-  const [locked, setLocked] = useState({});
+export const About = ({ user = null, onNavigate }) => {
+  const [selectedProject, setSelectedProject] = useState(null);
   const [hasActiveSubscription, setHasActiveSubscription] = useState(false);
-  const [syncError, setSyncError] = useState(null);
 
   useEffect(() => {
+    if (!user) {
+      setHasActiveSubscription(false);
+      return;
+    }
+
     const checkSubscriptionStatus = async () => {
       try {
         const res = await fetch("/api/client/subscriptions", {
@@ -20,7 +24,6 @@ export const About = () => {
             Array.isArray(subscriptions) &&
             subscriptions.some((sub) => (sub.status || "").toLowerCase() === "active");
           setHasActiveSubscription(active);
-          setSyncError(null);
         } else {
           setHasActiveSubscription(false);
         }
@@ -29,17 +32,13 @@ export const About = () => {
       }
     };
 
-    // Initial check
     checkSubscriptionStatus();
 
-    // Listen for updates
     const handleSubscriptionUpdate = () => {
       checkSubscriptionStatus();
     };
 
     window.addEventListener("subscriptionUpdated", handleSubscriptionUpdate);
-
-    // Also listen for storage changes in case of multi-tab
     window.addEventListener("storage", handleSubscriptionUpdate);
 
     return () => {
@@ -49,7 +48,7 @@ export const About = () => {
       );
       window.removeEventListener("storage", handleSubscriptionUpdate);
     };
-  }, []);
+  }, [user]);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-akatech-dark pt-28 pb-12 transition-colors duration-500">
@@ -82,17 +81,38 @@ export const About = () => {
               <span className="flex items-center gap-2">
                 <Icons.Users size={16} /> {PORTFOLIO_DATA.profile.location}
               </span>
-              <span className="flex items-center gap-2">
+              <a
+                href={`mailto:${PORTFOLIO_DATA.profile.email}`}
+                className="flex items-center gap-2 hover:text-akatech-gold transition-colors"
+              >
                 <Icons.Mail size={16} /> {PORTFOLIO_DATA.profile.email}
-              </span>
-              <span className="flex items-center gap-2">
+              </a>
+              <a
+                href={`tel:${PORTFOLIO_DATA.profile.phone.replace(/\s+/g, "")}`}
+                className="flex items-center gap-2 hover:text-akatech-gold transition-colors"
+              >
                 <Icons.Smartphone size={16} /> {PORTFOLIO_DATA.profile.phone}
-              </span>
+              </a>
             </div>
 
             <div className="mt-8 flex flex-wrap gap-4 justify-center md:justify-start">
-              <button className="bg-gold-gradient text-black font-bold px-6 py-3 rounded-none uppercase tracking-widest text-xs hover:shadow-lg transition-all">
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate
+                    ? onNavigate("contact")
+                    : (window.location.href = `mailto:${PORTFOLIO_DATA.profile.email}`)
+                }
+                className="bg-gold-gradient text-black font-bold px-6 py-3 rounded-none uppercase tracking-widest text-xs hover:shadow-lg transition-all"
+              >
                 Contact Me
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate && onNavigate("pricing")}
+                className="border border-akatech-gold/40 text-akatech-gold font-bold px-6 py-3 rounded-none uppercase tracking-widest text-xs hover:bg-akatech-gold/10 transition-all"
+              >
+                View Packages
               </button>
             </div>
           </div>
@@ -177,20 +197,11 @@ export const About = () => {
                     ))}
                   </div>
                   <button
-                    onClick={() =>
-                      setLocked((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                    }
-                    className="text-akatech-gold text-xs font-bold uppercase tracking-widest hover:text-white transition-colors flex items-center gap-2"
+                    type="button"
+                    onClick={() => setSelectedProject(project)}
+                    className="text-akatech-gold text-xs font-bold uppercase tracking-widest hover:text-gray-900 dark:hover:text-white transition-colors flex items-center gap-2"
                   >
-                    {locked[idx] ? (
-                      <>
-                        Locked <Icons.Lock className="w-4 h-4" />
-                      </>
-                    ) : (
-                      <>
-                        View Project <span className="text-lg">→</span>
-                      </>
-                    )}
+                    View Project <span className="text-lg">→</span>
                   </button>
                 </div>
               </motion.div>
@@ -252,6 +263,82 @@ export const About = () => {
           </div>
         </div>
       </div>
+
+      {/* Project Details Modal */}
+      <AnimatePresence>
+        {selectedProject && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSelectedProject(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-akatech-card border border-akatech-gold/30 rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl"
+            >
+              <div className="h-56 overflow-hidden relative">
+                <img
+                  src={selectedProject.image}
+                  alt={selectedProject.title}
+                  className="w-full h-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSelectedProject(null)}
+                  className="absolute top-4 right-4 bg-black/60 text-white p-2 rounded-full hover:bg-black transition"
+                  aria-label="Close project details"
+                >
+                  <Icons.X size={18} />
+                </button>
+              </div>
+              <div className="p-6 md:p-8">
+                <h3 className="text-2xl font-serif font-bold text-gray-900 dark:text-white mb-3">
+                  {selectedProject.title}
+                </h3>
+                <p className="text-gray-600 dark:text-gray-300 text-sm leading-relaxed mb-6">
+                  {selectedProject.description}
+                </p>
+                <div className="flex flex-wrap gap-2 mb-6">
+                  {selectedProject.tags.map((tag, t) => (
+                    <span
+                      key={t}
+                      className="px-3 py-1 bg-akatech-gold/10 text-akatech-gold text-xs font-bold uppercase tracking-wider rounded-full"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-3 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProject(null)}
+                    className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProject(null);
+                      if (onNavigate) onNavigate("contact");
+                    }}
+                    className="bg-gold-gradient text-black font-bold px-6 py-2.5 text-xs uppercase tracking-widest hover:opacity-90 transition"
+                  >
+                    Request Similar Build
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

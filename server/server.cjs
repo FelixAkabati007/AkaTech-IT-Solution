@@ -131,7 +131,9 @@ app.use(
         callback(null, true);
       } else {
         console.warn("Blocked by CORS:", origin);
-        callback(new Error("Not allowed by CORS"));
+        const corsErr = new Error("Not allowed by CORS");
+        corsErr.statusCode = 403;
+        callback(corsErr);
       }
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -2086,6 +2088,9 @@ app.get(
           : loadPercentage;
 
       res.json({
+        serverLoad: displayLoad,
+        memoryUsage: memUsage,
+        databaseStorage: dbHealth?.dbUsage ?? 0,
         server: {
           uptime: os.uptime(),
           load: displayLoad,
@@ -3178,12 +3183,26 @@ app.put(
   },
 );
 
+// --- API 404 Handler ---
+app.use("/api", (req, res) => {
+  res.status(404).json({
+    error: "Not Found",
+    message: `API route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
 // --- Global Error Handler ---
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res
-    .status(500)
-    .json({ error: "Internal Server Error", details: err.message });
+  const status = err.statusCode || err.status || 500;
+  if (status >= 500) {
+    console.error(err.stack || err);
+  }
+  res.status(status).json({
+    error: status === 403 ? "Forbidden" : status >= 500 ? "Internal Server Error" : err.message,
+    ...(process.env.NODE_ENV !== "production" || status < 500
+      ? { details: err.message }
+      : {}),
+  });
 });
 
 // --- Start Server ---

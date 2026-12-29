@@ -56,4 +56,12 @@ describe("server security helpers", () => {
     expect(resolveRequestedRole("super_admin", false)).toBe("client");
     expect(resolveRequestedRole("finance", true)).toBe("finance");
   });
+
+  it("handles decryption key mismatch gracefully without throwing", () => {
+    process.env.DATA_ENCRYPTION_KEY = "original-key-for-encryption-32-chars";
+    const encrypted = encrypt("Secret note");
+
+    process.env.DATA_ENCRYPTION_KEY = "rotated-key-different-from-original";
+    expect(decrypt(encrypted)).toBe("[Encrypted data unavailable]");
+  });
 });

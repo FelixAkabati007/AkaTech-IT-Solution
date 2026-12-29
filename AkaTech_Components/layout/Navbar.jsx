@@ -32,6 +32,44 @@ export const Navbar = ({
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const [searchResults, setSearchResults] = useState([]);
+
+  const SEARCH_DESTINATIONS = [
+    { title: "Web & Custom App Development", target: "services" },
+    { title: "Enterprise Systems & Cloud", target: "services" },
+    { title: "E-Commerce & MoMo Payments", target: "services" },
+    { title: "Smart POS & Retail Automation", target: "services" },
+    { title: "Packages & Pricing", target: "pricing" },
+    { title: "About AkaTech & Portfolio", target: "about" },
+    { title: "Contact & Support", target: "contact" },
+    { title: "Onboarding Docs & Guide", target: "docs" },
+    { title: "Careers at AkaTech", target: "careers" },
+    { title: "Privacy Policy", target: "privacy" },
+    { title: "Terms of Service", target: "terms" },
+    { title: "Cookie Policy", target: "cookie" },
+  ];
+
+  const handleSiteSearch = (query, type = "auto", selectedItem = null) => {
+    if (type === "select" && selectedItem?.target) {
+      onViewChange(selectedItem.target);
+      setMobileOpen(false);
+      return;
+    }
+    const q = (query || "").trim().toLowerCase();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const matches = SEARCH_DESTINATIONS.filter((item) =>
+      item.title.toLowerCase().includes(q)
+    );
+    setSearchResults(matches);
+    if (type === "manual" && matches.length > 0) {
+      onViewChange(matches[0].target);
+      setMobileOpen(false);
+    }
+  };
+
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 20);
     window.addEventListener("scroll", handleScroll, { passive: true });
@@ -39,16 +77,7 @@ export const Navbar = ({
   }, []);
 
   const handleNav = (target) => {
-    if (target === "about") {
-      onViewChange("about");
-      window.scrollTo(0, 0);
-    } else {
-      onViewChange("landing");
-      setTimeout(() => {
-        const element = document.getElementById(target);
-        if (element) element.scrollIntoView({ behavior: "smooth" });
-      }, 100);
-    }
+    onViewChange(target);
     setMobileOpen(false);
   };
 
@@ -106,7 +135,8 @@ export const Navbar = ({
 
         <div className="hidden md:flex items-center space-x-2 lg:space-x-6">
           <SearchButton
-            onSearch={(q) => console.log("Searching:", q)}
+            onSearch={handleSiteSearch}
+            results={searchResults}
             className="mr-2 min-h-[48px] min-w-[48px]"
           />
 
@@ -162,7 +192,7 @@ export const Navbar = ({
         </div>
 
         <div className="md:hidden flex items-center gap-2">
-          <SearchButton onSearch={(q) => console.log("Searching:", q)} />
+          <SearchButton onSearch={handleSiteSearch} results={searchResults} />
           <button
             onClick={cycleTheme}
             className="text-gray-600 dark:text-akatech-gold p-3 min-w-[48px] min-h-[48px] flex items-center justify-center"
@@ -206,6 +236,12 @@ export const Navbar = ({
                 className="text-left text-gray-600 dark:text-gray-300 text-sm uppercase tracking-widest py-4 border-b border-gray-100 dark:border-white/5 active:bg-gray-50 dark:active:bg-white/5 transition-colors"
               >
                 Pricing
+              </button>
+              <button
+                onClick={() => handleNav("contact")}
+                className="text-left text-gray-600 dark:text-gray-300 text-sm uppercase tracking-widest py-4 border-b border-gray-100 dark:border-white/5 active:bg-gray-50 dark:active:bg-white/5 transition-colors"
+              >
+                Contact
               </button>
               <div className="flex items-center justify-between border-t border-gray-200 dark:border-white/10 pt-6 mt-4">
                 <span className="text-xs font-bold uppercase tracking-widest text-gray-500">
