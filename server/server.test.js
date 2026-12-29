@@ -413,7 +413,18 @@ beforeAll(async () => {
       return true;
     }),
 
+    deleteTicket: vi.fn(async (id) => {
+      const idx = store.tickets.findIndex((t) => t.id === id);
+      if (idx === -1) return false;
+      store.tickets.splice(idx, 1);
+      return true;
+    }),
     getAllMessages: vi.fn(async () => [...store.messages]),
+    createMessage: vi.fn(async (data) => {
+      const msg = { id: `msg-${Date.now()}`, createdAt: new Date(), ...data };
+      store.messages.push(msg);
+      return msg;
+    }),
     getNotificationsByUserId: vi.fn(async () => [...store.notifications]),
     createNotification: vi.fn(async (data) => {
       const n = { id: `notif-${Date.now()}`, createdAt: new Date(), ...data };
@@ -1140,6 +1151,96 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(typeof sysHealth.data.databaseStorage).toBe("number");
       expect(sysHealth.data.server).toBeDefined();
       expect(sysHealth.data.database).toBeDefined();
+    });
+
+    it("logs audit entries in Neon audit_logs for registration, projects, tickets, messages, resource mutations, and logout", async () => {
+      store.auditLogs = [];
+
+      // 1. User registration
+      const regRes = await api("/api/auth/register", {
+        method: "POST",
+        body: {
+          name: "Audit Client",
+          email: "auditclient@example.com",
+          password: "StrongPassword123!",
+        },
+      });
+      expect([200, 201]).toContain(regRes.status);
+
+      // 2. Project creation (admin)
+      const projRes = await api("/api/admin/projects", {
+        method: "POST",
+        role: "admin",
+        body: {
+          title: "Audit Project",
+          clientId: "user-client-1",
+          description: "Audit project scope",
+          status: "pending",
+        },
+      });
+      expect([200, 201]).toContain(projRes.status);
+      const createdProjectId = projRes.data?.id || projRes.data?.project?.id;
+      expect(createdProjectId).toBeTruthy();
+
+      // 3. Ticket creation (client)
+      const ticketRes = await api("/api/tickets", {
+        method: "POST",
+        role: "client",
+        body: {
+          subject: "Audit Ticket",
+          priority: "Medium",
+          message: "Verifying audit trail",
+        },
+      });
+      expect([200, 201]).toContain(ticketRes.status);
+
+      // 4. Client message submission
+      const msgRes = await api("/api/client-messages", {
+        method: "POST",
+        body: {
+          name: "Audit Visitor",
+          email: "visitor@example.com",
+          subject: "Inquiry",
+          message: "Hello AkaTech",
+        },
+      });
+      expect([200, 201]).toContain(msgRes.status);
+
+      // 5. Generic resource PATCH & DELETE
+      const patchRes = await api(`/api/projects/${createdProjectId}`, {
+        method: "PATCH",
+        role: "admin",
+        body: { status: "in-progress" },
+      });
+      expect(patchRes.status).toBe(200);
+
+      const delRes = await api(`/api/projects/${createdProjectId}`, {
+        method: "DELETE",
+        role: "admin",
+      });
+      expect(delRes.status).toBe(200);
+
+      // 6. Logout
+      const logoutRes = await api("/api/logout", {
+        method: "POST",
+        role: "client",
+      });
+      expect(logoutRes.status).toBe(200);
+
+      const actions = store.auditLogs.map((entry) => entry.action);
+      expect(actions).toContain("USER_REGISTER");
+      expect(actions).toContain("CREATE_PROJECT");
+      expect(actions).toContain("CREATE_TICKET");
+      expect(actions).toContain("CLIENT_MESSAGE_SUBMITTED");
+      expect(actions.some((a) => a.startsWith("UPDATE_PROJECT"))).toBe(true);
+      expect(actions.some((a) => a.startsWith("DELETE_PROJECT"))).toBe(true);
+      expect(actions).toContain("USER_LOGOUT");
+
+      // Admin can retrieve audit logs via API
+      const logsRes = await api("/api/admin/audit-logs", { role: "admin" });
+      expect(logsRes.status).toBe(200);
+      expect(Array.isArray(logsRes.data)).toBe(true);
+      expect(logsRes.data.length).toBeGreaterThanOrEqual(7);
     });
   });
 });

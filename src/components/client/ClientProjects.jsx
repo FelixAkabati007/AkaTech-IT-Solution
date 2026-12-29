@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
-import { localDataService } from "@lib/localData";
 import { useToast } from "@components/ui/ToastProvider";
 import ProjectEmptyState from "./ProjectEmptyState";
 
@@ -67,10 +66,10 @@ export const ClientProjects = ({ user }) => {
       setProjects(normalizedProjects);
     } catch (err) {
       console.error("Failed to fetch projects", err);
-      setProjects(localDataService.getProjects(user.id));
+      setProjects([]);
       addToast(
-        "Unable to reach live project data. Showing local fallback.",
-        "warning",
+        "Unable to load project data from the database. Please try again.",
+        "error",
       );
     }
   };

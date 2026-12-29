@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { AnimatePresence, motion } from "framer-motion";
 import { format } from "date-fns";
-import { localDataService } from "@lib/localData";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 
 // --- API Helper ---
@@ -165,7 +164,7 @@ export const AdminMessages = () => {
   }, [socket, selectedMessage]);
 
   // --- API Calls ---
-  const fetchMessages = async (retry = true) => {
+  const fetchMessages = async () => {
     setLoading(true);
     try {
       const res = await fetch(`${API_URL}/messages`, {
@@ -177,20 +176,18 @@ export const AdminMessages = () => {
       }
 
       const data = await res.json();
-      // Sort by date desc
       setMessages(
-        data.sort(
+        (Array.isArray(data) ? data : []).sort(
           (a, b) =>
             new Date(b.createdAt || b.timestamp || 0) -
             new Date(a.createdAt || a.timestamp || 0)
         )
       );
+      setError(null);
     } catch (err) {
-      console.warn("API unavailable, switching to offline mode:", err.message);
-      // Fallback to local data
-      const localData = localDataService.getMessages();
-      setMessages(localData);
-      // setError("Failed to load messages. Please ensure the server is running.");
+      console.error("Failed to fetch messages from server:", err.message);
+      setMessages([]);
+      setError("Failed to load messages from database.");
     } finally {
       setLoading(false);
     }
@@ -203,33 +200,19 @@ export const AdminMessages = () => {
       });
 
       if (!res.ok) {
-        if (res.status === 404) {
-          console.warn(
-            "API /clients endpoint not found. The server might need a restart."
-          );
-          setClients(localDataService.getUsers());
-          return;
-        }
         throw new Error(`Server error: ${res.status}`);
       }
 
       const contentType = res.headers.get("content-type");
       if (!contentType || !contentType.includes("application/json")) {
-        const text = await res.text();
-        console.error("Received non-JSON response:", text.substring(0, 100));
         throw new Error("Received non-JSON response from server");
       }
 
       const data = await res.json();
-      setClients(data);
+      setClients(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.warn(
-        "API unavailable for clients, using local data:",
-        err.message
-      );
-      // Don't block the whole UI for clients failure
-      // setError("Failed to load clients.");
-      setClients(localDataService.getUsers());
+      console.error("Failed to load clients from server:", err.message);
+      setClients([]);
     }
   };
 

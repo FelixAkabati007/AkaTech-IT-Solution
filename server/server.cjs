@@ -202,11 +202,15 @@ app.use("/api/", limiter);
 
 // --- Audit Log Helper ---
 const logAudit = async (action, performedBy, details) => {
-  await dal.createAuditLog({
-    action,
-    performedBy,
-    details,
-  });
+  try {
+    await dal.createAuditLog({
+      action,
+      performedBy: performedBy ? String(performedBy) : "SYSTEM",
+      details,
+    });
+  } catch (err) {
+    console.error("Audit log persistence error:", err.message);
+  }
 };
 
 // --- Auth Middleware ---
@@ -1160,6 +1164,16 @@ app.post("/api/auth/register", async (req, res) => {
     accountType: accountType || "Auto",
   });
 
+  if (!newUser) {
+    return res.status(503).json({ error: "Database unavailable" });
+  }
+
+  await logAudit(
+    isAdminRequest ? "ADMIN_CREATE_USER" : "USER_REGISTER",
+    actingUser?.id || newUser.id,
+    { targetUserId: newUser.id, email: newUser.email, role: newUser.role },
+  );
+
   // Return user without password
   const { passwordHash: _, ...userWithoutPassword } = newUser;
 
@@ -1316,6 +1330,14 @@ app.post(
         notes: cleanNotes ? encrypt(cleanNotes) : "",
         status: status || "pending",
       });
+      if (!newProject) {
+        return res.status(503).json({ error: "Database unavailable" });
+      }
+      await logAudit("CREATE_PROJECT", req.user.id || req.user.email, {
+        projectId: newProject.id,
+        clientId,
+        title: newProject.name,
+      });
       res.status(201).json({ ...newProject, notes: cleanNotes });
     } catch (error) {
       console.error("Create Project Error:", error);
@@ -1345,6 +1367,10 @@ app.put(
       if (!updatedProject) {
         return res.status(404).json({ error: "Project not found" });
       }
+      await logAudit("UPDATE_PROJECT", req.user.id || req.user.email, {
+        projectId: id,
+        status: updatedProject.status,
+      });
       res.json({
         ...updatedProject,
         notes: updatedProject.notes ? decrypt(updatedProject.notes) : "",
@@ -1364,6 +1390,9 @@ app.delete(
     const { id } = req.params;
     try {
       await dal.deleteProject(id);
+      await logAudit("DELETE_PROJECT", req.user.id || req.user.email, {
+        projectId: id,
+      });
       res.json({ message: "Project deleted successfully" });
     } catch (error) {
       console.error("Delete Project Error:", error);
@@ -1413,6 +1442,15 @@ app.post("/api/client-messages", async (req, res) => {
     userAgent: req.get("User-Agent"),
   });
 
+  if (!newMessage) {
+    return res.status(503).json({ error: "Database unavailable" });
+  }
+
+  await logAudit("CLIENT_MESSAGE_SUBMITTED", newMessage.email || "GUEST", {
+    messageId: newMessage.id,
+    subject: newMessage.subject,
+  });
+
   // Notify Admin via Socket
   io.emit("new_message", { ...newMessage, content: sanitizedMessage }); // Send decrypted content to admin
 
@@ -1436,6 +1474,15 @@ app.post("/api/projects", async (req, res) => {
     plan: xss(plan),
     notes: encrypt(xss(notes || "")),
     status: "pending",
+  });
+
+  if (!newProject) {
+    return res.status(503).json({ error: "Database unavailable" });
+  }
+
+  await logAudit("PROJECT_REQUEST_SUBMITTED", newProject.email || "GUEST", {
+    projectId: newProject.id,
+    plan: newProject.plan,
   });
 
   io.emit("new_project", { ...newProject, notes: xss(notes || "") });
@@ -1684,6 +1731,11 @@ app.post("/api/signup/complete", async (req, res) => {
       io.emit("invoice_generated", newInvoice);
     }
 
+    await logAudit("SIGNUP_COMPLETED", user.id, {
+      email: user.email,
+      package: finalData.selectedPackage || null,
+    });
+
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
       SECRET_KEY,
@@ -1732,6 +1784,10 @@ app.delete("/api/client/invoices/:id", authenticateToken, async (req, res) => {
     }
 
     await dal.deleteInvoice(invoice.id);
+    await logAudit("DELETE_INVOICE_REQUEST", req.user.id, {
+      invoiceId: invoice.id,
+      referenceNumber: invoice.referenceNumber,
+    });
     res.json({ message: "Invoice request deleted successfully" });
   } catch (error) {
     console.error("Delete Client Invoice Error:", error);
@@ -1763,6 +1819,10 @@ app.patch("/api/client/invoices/:id", authenticateToken, async (req, res) => {
     if (projectId !== undefined) updates.projectId = projectId;
 
     const updatedInvoice = await dal.updateInvoice(invoice.id, updates);
+    await logAudit("UPDATE_INVOICE_REQUEST", req.user.id, {
+      invoiceId: invoice.id,
+      projectId: updates.projectId ?? invoice.projectId,
+    });
     res.json({
       ...updatedInvoice,
       description: message || decrypt(updatedInvoice.description || ""),
@@ -2146,6 +2206,16 @@ app.post("/api/tickets", authenticateToken, async (req, res) => {
     responses: [],
   });
 
+  if (!newTicket) {
+    return res.status(503).json({ error: "Database unavailable" });
+  }
+
+  await logAudit("CREATE_TICKET", req.user.id, {
+    ticketId: newTicket.id,
+    subject: newTicket.subject,
+    priority: newTicket.priority,
+  });
+
   io.emit("new_ticket", { ...newTicket, message: xss(message) });
 
   // Create DB Notification for Admin
@@ -2220,6 +2290,7 @@ app.patch("/api/client/tickets/:id", authenticateToken, async (req, res) => {
   responses.push(newResponse);
 
   const updatedTicket = await dal.updateTicket(id, { responses });
+  await logAudit("TICKET_CLIENT_REPLY", req.user.id, { ticketId: id });
 
   // Return updated ticket
   updatedTicket.message = decrypt(updatedTicket.message);
@@ -2364,7 +2435,25 @@ app.post("/api/login", async (req, res) => {
 });
 
 // 2a. Logout
-app.post("/api/logout", (req, res) => {
+app.post("/api/logout", async (req, res) => {
+  const token =
+    req.cookies.auth_token ||
+    (req.headers["authorization"] &&
+      req.headers["authorization"].split(" ")[1]);
+  if (token && SECRET_KEY) {
+    try {
+      const decoded = jwt.verify(token, SECRET_KEY, {
+        ignoreExpiration: true,
+      });
+      if (decoded?.id || decoded?.email) {
+        await logAudit("USER_LOGOUT", decoded.id || decoded.email, {
+          email: decoded.email || null,
+        });
+      }
+    } catch {
+      // Ignore malformed token on logout
+    }
+  }
   clearAuthCookie(res);
   res.json({ message: "Logged out" });
 });
@@ -2897,6 +2986,7 @@ app.post("/api/signup/progress", async (req, res) => {
 
   // Upsert progress
   await dal.upsertSignupProgress(email, encryptedData, "draft");
+  await logAudit("SIGNUP_PROGRESS_SAVED", email, { email });
 
   res.json({ message: "Progress saved" });
 });
@@ -2960,7 +3050,7 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
 
       // If responding to a ticket
       if (response) {
-        const responses = ticket.responses || [];
+        const responses = [...(ticket.responses || [])];
         responses.push({
           id: crypto.randomUUID(),
           sender: isManager ? "admin" : "client",
@@ -3024,6 +3114,12 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
       return res.status(404).json({ error: "Item not found" });
     }
 
+    await logAudit(
+      `UPDATE_${resource.toUpperCase()}`,
+      req.user.id || req.user.email,
+      { resource, id, status: updatedItem.status || null, hasReply: Boolean(response) },
+    );
+
     // Emit safe signal without broadcasting decrypted sensitive data globally
     io.emit(`update_${resource}`, {
       id: updatedItem.id,
@@ -3065,6 +3161,12 @@ app.delete(
       } else {
         return res.status(404).json({ error: "Resource type not found" });
       }
+
+      await logAudit(
+        `DELETE_${resource.toUpperCase()}`,
+        req.user.id || req.user.email,
+        { resource, id },
+      );
 
       io.emit(`delete_${resource}`, id); // Notify clients
       res.json({ message: "Deleted successfully" });

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { AvatarUpload } from "@components/ui/AvatarUpload";
-import { localDataService } from "@lib/localData";
 import { useToast } from "@components/ui/ToastProvider";
 
 export const AdminProfile = ({ user, onUserUpdate }) => {
@@ -33,7 +32,6 @@ export const AdminProfile = ({ user, onUserUpdate }) => {
         throw new Error(data.error || "Failed to update profile");
       }
       const updatedUser = data.user || { ...profile, ...patch };
-      localDataService.updateUser(updatedUser);
       setProfile(updatedUser);
       setFormData(updatedUser);
       if (onUserUpdate) {
@@ -66,20 +64,28 @@ export const AdminProfile = ({ user, onUserUpdate }) => {
   };
 
   const handleAvatarUpload = async (dataUrl) => {
-    const newAvatar = localDataService.updateAvatar(user.id, dataUrl);
-    setProfile({ ...profile, avatarUrl: newAvatar });
-    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar updated");
+    setProfile((prev) => ({ ...prev, avatarUrl: dataUrl }));
+    await persistProfilePatch({ avatarUrl: dataUrl }, "Avatar updated");
   };
 
   const handleGoogleSync = async () => {
-    const newAvatar = localDataService.syncGoogleAvatar(user.id);
-    setProfile({ ...profile, avatarUrl: newAvatar });
-    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar synced");
+    try {
+      const res = await fetch("/api/auth/me", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to sync profile from server");
+      const data = await res.json();
+      if (data.user) {
+        setProfile(data.user);
+        setFormData(data.user);
+        if (onUserUpdate) onUserUpdate(data.user);
+        addToast("Profile synced with database", "success");
+      }
+    } catch (err) {
+      addToast(err.message || "Sync failed", "error");
+    }
   };
 
   const handleRemoveAvatar = async () => {
-    localDataService.updateAvatar(user.id, null);
-    setProfile({ ...profile, avatarUrl: null });
+    setProfile((prev) => ({ ...prev, avatarUrl: null }));
     await persistProfilePatch({ avatarUrl: null }, "Avatar removed");
   };
 

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
-import { localDataService } from "@lib/localData";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
 import { jsPDF } from "jspdf";
@@ -73,11 +72,13 @@ export const AdminBilling = () => {
         }));
         setInvoices(mapped);
       } else {
-        setInvoices(localDataService.getInvoices());
+        setInvoices([]);
+        addToast("Failed to load invoices from database", "error");
       }
     } catch (e) {
       console.error(e);
-      setInvoices(localDataService.getInvoices());
+      setInvoices([]);
+      addToast("Network error loading invoices from database", "error");
     }
   };
 
@@ -95,9 +96,9 @@ export const AdminBilling = () => {
           return;
         }
       } catch (e) {
-        console.warn("Failed to fetch admin projects, using local fallback", e);
+        console.error("Failed to fetch admin projects:", e);
       }
-      setProjects(localDataService.getProjects());
+      setProjects([]);
     };
     fetchProjectsList();
 

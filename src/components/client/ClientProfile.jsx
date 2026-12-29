@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { AvatarUpload } from "@components/ui/AvatarUpload";
-import { localDataService } from "@lib/localData";
 import { useToast } from "@components/ui/ToastProvider";
 
 export const ClientProfile = ({ user, onUserUpdate }) => {
@@ -33,7 +32,6 @@ export const ClientProfile = ({ user, onUserUpdate }) => {
         throw new Error(data.error || "Failed to update profile");
       }
       const updatedUser = data.user || { ...profile, ...patch };
-      localDataService.updateUser(updatedUser);
       setProfile(updatedUser);
       setFormData(updatedUser);
       if (onUserUpdate) {
@@ -66,20 +64,32 @@ export const ClientProfile = ({ user, onUserUpdate }) => {
   };
 
   const handleAvatarUpload = async (dataUrl) => {
-    const newAvatar = localDataService.updateAvatar(user.id, dataUrl);
-    setProfile({ ...profile, avatarUrl: newAvatar });
-    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar updated");
+    await persistProfilePatch({ avatarUrl: dataUrl }, "Avatar updated");
   };
 
   const handleGoogleSync = async () => {
-    const newAvatar = localDataService.syncGoogleAvatar(user.id);
-    setProfile({ ...profile, avatarUrl: newAvatar });
-    await persistProfilePatch({ avatarUrl: newAvatar }, "Avatar synced");
+    try {
+      const res = await fetch("/api/auth/me", { credentials: "include" });
+      if (!res.ok) {
+        throw new Error("Failed to sync profile from server");
+      }
+      const data = await res.json();
+      const syncedUser = data.user;
+      if (syncedUser) {
+        setProfile(syncedUser);
+        setFormData(syncedUser);
+        if (onUserUpdate) {
+          onUserUpdate(syncedUser);
+        }
+        addToast("Profile synced with database", "success");
+      }
+    } catch (error) {
+      console.error("Profile sync failed:", error);
+      addToast(error.message || "Failed to sync profile", "error");
+    }
   };
 
   const handleRemoveAvatar = async () => {
-    localDataService.updateAvatar(user.id, null);
-    setProfile({ ...profile, avatarUrl: null });
     await persistProfilePatch({ avatarUrl: null }, "Avatar removed");
   };
 

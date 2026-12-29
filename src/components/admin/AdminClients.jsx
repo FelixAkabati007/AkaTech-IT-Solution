@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
-import { localDataService } from "@lib/localData";
 import { useToast } from "@components/ui/ToastProvider";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { jsPDF } from "jspdf";
@@ -84,24 +83,19 @@ export const AdminClients = () => {
 
       if (res.ok) {
         const data = await res.json();
-        setUsers(data);
+        setUsers(Array.isArray(data) ? data : []);
       } else {
-        // Fallback to mock if API fails or not admin
-        console.warn("Failed to fetch users, falling back to mock data");
-        addToast(
-          "Failed to fetch users from server. Showing local data.",
-          "warning"
-        );
-        setUsers(localDataService.getUsers());
+        addToast("Failed to fetch clients from database.", "error");
+        setUsers([]);
       }
     } catch (error) {
       console.error("Error fetching users:", error);
-      addToast("Network error. Showing local data.", "error");
-      setUsers(localDataService.getUsers());
+      addToast("Network error loading clients from database.", "error");
+      setUsers([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [addToast]);
 
   useEffect(() => {
     fetchUsers();

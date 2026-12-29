@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { Pencil, Trash2, X } from "lucide-react";
 import { PROJECT_TYPES } from "../../lib/constants";
-import { localDataService } from "@lib/localData";
 
 const API_URL = "/api";
 
@@ -97,18 +96,16 @@ export const AdminSubscriptions = () => {
         }
       );
 
-      if (!res.ok) throw new Error("Failed to fetch");
+      if (!res.ok) throw new Error("Failed to fetch subscriptions");
 
       const data = await res.json();
-      setSubscriptions(data.data);
-      setTotal(data.total);
+      setSubscriptions(Array.isArray(data.data) ? data.data : []);
+      setTotal(data.total || 0);
     } catch (err) {
-      console.warn("API unavailable, switching to offline mode:", err.message);
-      // Fallback to local data
-      const localData = localDataService.getSubscriptions();
-      setSubscriptions(localData);
-      setTotal(localData.length);
-      // showNotification("Running in offline mode", "info");
+      console.error("Failed to fetch subscriptions from server:", err.message);
+      setSubscriptions([]);
+      setTotal(0);
+      showNotification("Failed to load subscriptions from database", "error");
     } finally {
       setLoading(false);
     }
@@ -260,10 +257,11 @@ export const AdminSubscriptions = () => {
         return;
       }
 
-      const data =
-        subscriptions.length > 0
-          ? subscriptions
-          : localDataService.getSubscriptions();
+      const data = subscriptions;
+      if (data.length === 0) {
+        showNotification("No subscription records available to export", "error");
+        return;
+      }
       const csvContent =
         "data:text/csv;charset=utf-8," +
         ["User,Email,Plan,Status,Start Date,End Date,Amount"]

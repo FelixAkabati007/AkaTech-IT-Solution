@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { getAuditLog, clearAuditLog } from "@lib/cookieUtils";
-import { localDataService } from "@lib/localData";
 
 export const AdminSettings = () => {
   const [settings, setSettings] = useState({
@@ -27,13 +26,18 @@ export const AdminSettings = () => {
   });
 
   useEffect(() => {
-    setAuditLog(getAuditLog());
-    const loadedSettings = localDataService.getSettings();
-    if (loadedSettings) {
-      setSettings(loadedSettings);
-    }
+    fetch("/api/admin/audit-logs", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((logs) => {
+        if (Array.isArray(logs)) {
+          setAuditLog(logs);
+        } else {
+          setAuditLog(getAuditLog());
+        }
+      })
+      .catch(() => setAuditLog(getAuditLog()));
 
-    // Fetch Bank Details and general settings
+    // Fetch Bank Details and general settings strictly from Neon DB
     fetch("/api/settings", { credentials: "include" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -41,10 +45,6 @@ export const AdminSettings = () => {
           const { generalSettings, ...rest } = data;
           if (generalSettings && typeof generalSettings === "object") {
             setSettings((prev) => ({ ...prev, ...generalSettings }));
-            localDataService.saveSettings({
-              ...localDataService.getSettings(),
-              ...generalSettings,
-            });
           }
           if (rest && Object.keys(rest).length > 0) {
             setBankDetails((prev) => ({ ...prev, ...rest }));
@@ -84,10 +84,7 @@ export const AdminSettings = () => {
     setIsSaving(true);
     setSaveMessage(null);
     try {
-      // Save local settings
-      localDataService.saveSettings(settings);
-
-      // Save settings and bank details to backend
+      // Save settings and bank details strictly to Neon DB via backend API
       const res = await fetch("/api/admin/settings", {
         method: "PUT",
         headers: {
@@ -427,16 +424,19 @@ export const AdminSettings = () => {
                       key={log.id}
                       className="text-xs p-2 bg-white dark:bg-white/5 rounded border border-gray-100 dark:border-white/5"
                     >
-                      <div className="flex justify-between mb-1">
-                        <span className="font-bold text-gray-700 dark:text-gray-300">
+                      <div className="flex justify-between mb-1 gap-2">
+                        <span className="font-bold text-gray-700 dark:text-gray-300 truncate">
                           {log.action}
                         </span>
-                        <span className="text-gray-400">
-                          {new Date(log.timestamp).toLocaleTimeString()}
+                        <span className="text-gray-400 shrink-0">
+                          {new Date(
+                            log.createdAt || log.timestamp,
+                          ).toLocaleString()}
                         </span>
                       </div>
                       <p className="text-gray-500 truncate">
-                        Target: {log.target}
+                        Actor: {log.performedBy || log.target || "SYSTEM"}
+                        {log.details ? ` — ${log.details}` : ""}
                       </p>
                     </div>
                   ))

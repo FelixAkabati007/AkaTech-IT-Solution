@@ -27,10 +27,14 @@ describe("App Root Component", () => {
   it("resolves direct SPA paths and renders 404 for unknown routes", async () => {
     window.history.pushState({}, "", "/privacy");
     render(<App />);
-    expect(await screen.findByText(/Privacy Policy/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /Privacy Policy/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     window.history.pushState({}, "", "/does-not-exist");
     render(<App />);
-    expect(await screen.findByText(/Page Not Found/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /Page Not Found/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 });
