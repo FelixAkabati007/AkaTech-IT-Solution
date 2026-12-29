@@ -209,6 +209,13 @@ const logAudit = async (action, performedBy, details) => {
 
 // --- Auth Middleware ---
 const authenticateToken = async (req, res, next) => {
+  if (!SECRET_KEY) {
+    return res.status(503).json({
+      error: "Service Unavailable",
+      message: "Authentication is not configured on the server",
+    });
+  }
+
   // Check cookie first (preferred), then header (fallback/legacy)
   const token =
     req.cookies.auth_token ||
@@ -235,10 +242,19 @@ const authenticateToken = async (req, res, next) => {
     req.user = user;
     next();
   } catch (err) {
-    if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
-      return res
-        .status(403)
-        .json({ error: "Forbidden", message: "Invalid or expired token" });
+    if (err.name === "TokenExpiredError") {
+      return res.status(403).json({
+        error: "Forbidden",
+        code: "SESSION_EXPIRED",
+        message: "Session expired",
+      });
+    }
+    if (err.name === "JsonWebTokenError") {
+      return res.status(403).json({
+        error: "Forbidden",
+        code: "INVALID_TOKEN",
+        message: "Invalid or expired token",
+      });
     }
     console.error("Auth Middleware Error:", err);
     return res.status(500).json({ error: "Internal Server Error" });
@@ -545,18 +561,305 @@ app.post("/api/webhooks/payment", async (req, res) => {
 
 // --- Routes ---
 
-const googleClient = new OAuth2Client(
-  process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID,
-);
+const getGoogleOAuthConfig = () => ({
+  clientId: (
+    process.env.GOOGLE_CLIENT_ID ||
+    process.env.VITE_GOOGLE_CLIENT_ID ||
+    ""
+  ).trim(),
+  clientSecret: (process.env.GOOGLE_CLIENT_SECRET || "").trim(),
+});
 
-// Google Auth (Unified for Signup and Login)
+const createGoogleOAuthClient = (redirectUri) => {
+  const { clientId, clientSecret } = getGoogleOAuthConfig();
+  return new OAuth2Client(
+    clientId || undefined,
+    clientSecret || undefined,
+    redirectUri || undefined,
+  );
+};
 
-app.post("/api/signup/verify-google", async (req, res) => {
-  const { token } = req.body;
-  if (!token) return res.status(400).json({ error: "Token required" });
+const resolveRequestOrigin = (req) => {
+  const forwardedProto = req.headers["x-forwarded-proto"];
+  const protocol =
+    (typeof forwardedProto === "string"
+      ? forwardedProto.split(",")[0].trim()
+      : req.protocol) || "http";
+  const host = req.get("x-forwarded-host") || req.get("host");
+  if (!host) return CLIENT_URL;
+  const candidate = `${protocol}://${host}`;
+  if (
+    ALLOWED_ORIGINS.includes(candidate) ||
+    candidate.startsWith("http://localhost:") ||
+    candidate.startsWith("http://127.0.0.1:") ||
+    (ALLOW_VERCEL_PREVIEWS && candidate.endsWith(".vercel.app"))
+  ) {
+    return candidate;
+  }
+  return CLIENT_URL;
+};
 
-  const expectedClientId =
-    process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID;
+const verifyGoogleIdToken = async (idToken, expectedClientId) => {
+  const oauthClient = createGoogleOAuthClient();
+  try {
+    const ticket = await oauthClient.verifyIdToken({
+      idToken,
+      audience: expectedClientId || undefined,
+    });
+    const payload = ticket.getPayload();
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      picture: payload.picture,
+      email_verified: payload.email_verified,
+    };
+  } catch (verifyErr) {
+    console.warn(
+      "Local verifyIdToken failed (likely system clock skew/timezone difference), validating via Google tokeninfo API:",
+      verifyErr.message,
+    );
+    const tokenInfoRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+    );
+    if (!tokenInfoRes.ok) {
+      const errData = await tokenInfoRes.json().catch(() => ({}));
+      throw new Error(
+        errData.error_description || errData.error || verifyErr.message,
+      );
+    }
+    const payload = await tokenInfoRes.json();
+    if (
+      expectedClientId &&
+      payload.aud !== expectedClientId &&
+      payload.azp !== expectedClientId
+    ) {
+      throw new Error("Token audience mismatch");
+    }
+    if (
+      payload.iss !== "https://accounts.google.com" &&
+      payload.iss !== "accounts.google.com"
+    ) {
+      throw new Error("Invalid token issuer");
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      picture: payload.picture,
+      email_verified:
+        payload.email_verified === true || payload.email_verified === "true",
+    };
+  }
+};
+
+const verifyGoogleAccessToken = async (accessToken, expectedClientId) => {
+  const tokenInfoRes = await fetch(
+    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+  );
+  if (!tokenInfoRes.ok) {
+    throw new Error("Invalid or expired Google access token");
+  }
+  const tokenInfo = await tokenInfoRes.json();
+  if (
+    expectedClientId &&
+    tokenInfo.aud !== expectedClientId &&
+    tokenInfo.azp !== expectedClientId
+  ) {
+    throw new Error("Token audience mismatch");
+  }
+
+  const userInfoRes = await fetch(
+    "https://www.googleapis.com/oauth2/v3/userinfo",
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  if (!userInfoRes.ok) {
+    throw new Error("Failed to fetch user info with access token");
+  }
+  const payload = await userInfoRes.json();
+  return {
+    sub: payload.sub || tokenInfo.sub,
+    email: payload.email || tokenInfo.email,
+    name: payload.name,
+    picture: payload.picture,
+    email_verified:
+      payload.email_verified === true ||
+      payload.email_verified === "true" ||
+      tokenInfo.email_verified === true ||
+      tokenInfo.email_verified === "true",
+  };
+};
+
+const exchangeGoogleAuthCode = async (
+  code,
+  expectedClientId,
+  clientSecret,
+  redirectUri = "postmessage",
+) => {
+  const oauthClient = new OAuth2Client(
+    expectedClientId,
+    clientSecret,
+    redirectUri,
+  );
+  const { tokens } = await oauthClient.getToken({ code, redirect_uri: redirectUri });
+  if (!tokens) {
+    throw new Error("Failed to exchange authorization code with Google");
+  }
+  if (tokens.id_token) {
+    return verifyGoogleIdToken(tokens.id_token, expectedClientId);
+  }
+  if (tokens.access_token) {
+    return verifyGoogleAccessToken(tokens.access_token, expectedClientId);
+  }
+  throw new Error("Google token exchange returned neither ID nor access token");
+};
+
+const resolveOrCreateGoogleUser = async (googleUser, req) => {
+  const normalizedEmail = (googleUser.email || "").trim().toLowerCase();
+  if (!normalizedEmail) {
+    const err = new Error("Email not found in Google profile");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!googleUser.email_verified) {
+    const err = new Error("Google email address is not verified");
+    err.statusCode = 401;
+    throw err;
+  }
+  if (!googleUser.sub) {
+    const err = new Error("Google account identifier missing");
+    err.statusCode = 401;
+    throw err;
+  }
+
+  const adminEmails = (process.env.ADMIN_EMAIL || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const isConfiguredAdmin = adminEmails.includes(normalizedEmail);
+
+  let user = null;
+  if (typeof dal.getUserByGoogleId === "function") {
+    user = await dal.getUserByGoogleId(googleUser.sub);
+  }
+  if (!user) {
+    user = await dal.getUserByEmail(normalizedEmail);
+  }
+
+  if (!user) {
+    user = await dal.createUser({
+      googleId: String(googleUser.sub),
+      email: normalizedEmail,
+      name: xss(googleUser.name || normalizedEmail.split("@")[0]),
+      avatarUrl: googleUser.picture || null,
+      role: isConfiguredAdmin ? "admin" : "client",
+      accountType: "google",
+      passwordHash: null,
+    });
+
+    if (!user) {
+      throw new Error(
+        "Failed to create user. Database might be unavailable.",
+      );
+    }
+
+    await logAudit("USER_REGISTER_GOOGLE", user.id, {
+      email: user.email,
+      googleId: user.googleId,
+    });
+  } else {
+    if (user.googleId && String(user.googleId) !== String(googleUser.sub)) {
+      await logAudit("GOOGLE_AUTH_LINK_CONFLICT", user.id, {
+        email: user.email,
+      });
+      const err = new Error(
+        "This email is already linked to a different Google account.",
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const updates = {};
+    if (!user.googleId) {
+      updates.googleId = String(googleUser.sub);
+    }
+    if (!user.name && googleUser.name) {
+      updates.name = xss(googleUser.name);
+    }
+    if (
+      googleUser.picture &&
+      (!user.avatarUrl || user.accountType === "google")
+    ) {
+      updates.avatarUrl = googleUser.picture;
+    }
+    if (!user.accountType) {
+      updates.accountType = "google";
+    }
+    // Preserve existing elevated/staff roles; only upgrade 'client' if configured in ADMIN_EMAIL
+    if (isConfiguredAdmin && (!user.role || user.role === "client")) {
+      updates.role = "admin";
+      user.role = "admin";
+    }
+
+    if (Object.keys(updates).length > 0) {
+      user = (await dal.updateUser(user.id, updates)) || { ...user, ...updates };
+    }
+    await logAudit("USER_LOGIN_GOOGLE", user.id, { email: user.email });
+  }
+
+  if (isAdminRole(user.role)) {
+    sendLoginNotification(user.email, req.ip, req.get("User-Agent")).catch(
+      console.error,
+    );
+  }
+
+  return user;
+};
+
+const issueGoogleAuthSession = (res, user) => {
+  const sessionToken = jwt.sign(
+    { id: user.id, email: user.email, role: user.role },
+    SECRET_KEY,
+    { expiresIn: "24h" },
+  );
+  const signupToken = jwt.sign(
+    { email: user.email, verified: true, method: "google" },
+    SECRET_KEY,
+    { expiresIn: "1h" },
+  );
+
+  setAuthCookie(res, sessionToken);
+
+  const { passwordHash, ...safeUser } = user;
+  return {
+    token: sessionToken,
+    signupToken,
+    user: { ...safeUser, hasPassword: !!passwordHash },
+    email: user.email,
+  };
+};
+
+// Google Auth (Unified for Signup and Login — supports auth-code exchange, ID token, and access token)
+const handleGoogleAuthPost = async (req, res) => {
+  const { code, redirectUri } = req.body || {};
+  const token =
+    req.body?.token || req.body?.credential || req.body?.id_token || null;
+
+  if (!code && !token) {
+    return res
+      .status(400)
+      .json({ error: "Authorization code or token required" });
+  }
+
+  if (!SECRET_KEY) {
+    return res.status(503).json({
+      error: "Authentication session signing is not configured on the server",
+    });
+  }
+
+  const { clientId: expectedClientId, clientSecret } = getGoogleOAuthConfig();
   if (process.env.NODE_ENV === "production" && !expectedClientId) {
     return res
       .status(503)
@@ -564,204 +867,126 @@ app.post("/api/signup/verify-google", async (req, res) => {
   }
 
   try {
-    let googleUser = {};
-
-    // Check if it's a JWT (ID Token) or Access Token
-    if (token.startsWith("ey")) {
-      // ID Token
-      try {
-        const ticket = await googleClient.verifyIdToken({
-          idToken: token,
-          audience: expectedClientId,
+    let googleUser;
+    if (code) {
+      if (!expectedClientId || !clientSecret) {
+        return res.status(503).json({
+          error:
+            "Google OAuth client credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are not configured on the server",
         });
-        const payload = ticket.getPayload();
-        googleUser = {
-          sub: payload.sub,
-          email: payload.email,
-          name: payload.name,
-          picture: payload.picture,
-          email_verified: payload.email_verified,
-        };
-      } catch (verifyErr) {
-        console.warn(
-          "Local verifyIdToken failed (likely system clock skew/timezone difference), validating via Google tokeninfo API:",
-          verifyErr.message,
-        );
-        // Fallback to Google's official online validation endpoint (evaluated using Google server time)
-        const tokenInfoRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`,
-        );
-        if (!tokenInfoRes.ok) {
-          const errData = await tokenInfoRes.json().catch(() => ({}));
-          throw new Error(
-            errData.error_description || errData.error || verifyErr.message,
-          );
-        }
-        const payload = await tokenInfoRes.json();
-        if (
-          expectedClientId &&
-          payload.aud !== expectedClientId &&
-          payload.azp !== expectedClientId
-        ) {
-          throw new Error("Token audience mismatch");
-        }
-        if (
-          payload.iss !== "https://accounts.google.com" &&
-          payload.iss !== "accounts.google.com"
-        ) {
-          throw new Error("Invalid token issuer");
-        }
-        googleUser = {
-          sub: payload.sub,
-          email: payload.email,
-          name: payload.name,
-          picture: payload.picture,
-          email_verified:
-            payload.email_verified === true ||
-            payload.email_verified === "true",
-        };
       }
+      googleUser = await exchangeGoogleAuthCode(
+        code,
+        expectedClientId,
+        clientSecret,
+        redirectUri || "postmessage",
+      );
+    } else if (String(token).startsWith("ey")) {
+      googleUser = await verifyGoogleIdToken(token, expectedClientId);
     } else {
-      // Access Token: verify token audience + scope via tokeninfo before trusting profile
-      const tokenInfoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
-      );
-      if (!tokenInfoRes.ok) {
-        throw new Error("Invalid or expired Google access token");
-      }
-      const tokenInfo = await tokenInfoRes.json();
-      if (
-        expectedClientId &&
-        tokenInfo.aud !== expectedClientId &&
-        tokenInfo.azp !== expectedClientId
-      ) {
-        throw new Error("Token audience mismatch");
-      }
-
-      const userInfoRes = await fetch(
-        "https://www.googleapis.com/oauth2/v3/userinfo",
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      );
-      if (!userInfoRes.ok)
-        throw new Error("Failed to fetch user info with access token");
-      const payload = await userInfoRes.json();
-      googleUser = {
-        sub: payload.sub || tokenInfo.sub,
-        email: payload.email || tokenInfo.email,
-        name: payload.name,
-        picture: payload.picture,
-        email_verified:
-          payload.email_verified === true ||
-          payload.email_verified === "true" ||
-          tokenInfo.email_verified === true ||
-          tokenInfo.email_verified === "true",
-      };
+      googleUser = await verifyGoogleAccessToken(token, expectedClientId);
     }
 
-    if (!googleUser.email) {
-      return res
-        .status(400)
-        .json({ error: "Email not found in Google profile" });
-    }
-    if (!googleUser.email_verified) {
-      return res
-        .status(401)
-        .json({ error: "Google email address is not verified" });
-    }
-
-    // Special Admin Logic
-    let role = "client";
-    const adminEmails = (process.env.ADMIN_EMAIL || "")
-      .split(",")
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean);
-    if (adminEmails.includes((googleUser.email || "").toLowerCase())) {
-      role = "admin";
-    }
-
-    let user = await dal.getUserByEmail(googleUser.email);
-
-    if (!user) {
-      // Create new user (no password set initially for Google users)
-      user = await dal.createUser({
-        googleId: googleUser.sub,
-        email: googleUser.email,
-        name: googleUser.name,
-        avatarUrl: googleUser.picture,
-        role: role,
-        accountType: "google",
-        passwordHash: null, // No password initially
-      });
-
-      if (!user) {
-        throw new Error(
-          "Failed to create user. Database might be unavailable.",
-        );
-      }
-
-      await logAudit("USER_REGISTER_GOOGLE", user.id, { email: user.email });
-    } else {
-      // Existing user
-      const updates = {};
-      if (!user.googleId) {
-        updates.googleId = googleUser.sub;
-      }
-      // Enforce admin role for specific email if not already set
-      if (role === "admin" && user.role !== "admin") {
-        updates.role = "admin";
-        user.role = "admin"; // Update local object for token
-      }
-
-      if (Object.keys(updates).length > 0) {
-        await dal.updateUser(user.id, updates);
-      }
-      await logAudit("USER_LOGIN_GOOGLE", user.id, { email: user.email });
-    }
-
-    // Send security notification for admin login
-    if (user.role === "admin") {
-      // Intentionally not awaiting to avoid blocking response
-      sendLoginNotification(user.email, req.ip, req.get("User-Agent")).catch(
-        console.error,
-      );
-    }
-
-    const sessionToken = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      SECRET_KEY,
-      { expiresIn: "24h" },
-    );
-    const signupToken = jwt.sign(
-      { email: user.email, verified: true, method: "google" },
-      SECRET_KEY,
-      { expiresIn: "1h" },
-    );
-
-    setAuthCookie(res, sessionToken);
-
-    const { passwordHash, ...safeUser } = user;
-    res.json({
-      token: sessionToken,
-      signupToken,
-      user: { ...safeUser, hasPassword: !!passwordHash },
-      email: user.email,
-    });
+    const user = await resolveOrCreateGoogleUser(googleUser, req);
+    const payload = issueGoogleAuthSession(res, user);
+    return res.json(payload);
   } catch (error) {
     console.error("Google Auth Error:", error);
-    res
-      .status(401)
-      .json({ error: "Authentication failed", details: error.message });
+    const status = error.statusCode || 401;
+    return res
+      .status(status)
+      .json({ error: error.statusCode ? error.message : "Authentication failed", details: error.message });
   }
+};
+
+app.post("/api/signup/verify-google", handleGoogleAuthPost);
+app.post("/api/auth/google", handleGoogleAuthPost);
+
+// Standard OAuth 2.0 Redirect Flow (Server-side start & callback fallback)
+app.get("/api/auth/google/start", (req, res) => {
+  const { clientId, clientSecret } = getGoogleOAuthConfig();
+  if (!clientId || !clientSecret || !SECRET_KEY) {
+    return res.status(503).json({
+      error: "Google OAuth redirect flow is not configured on the server",
+    });
+  }
+
+  const origin = resolveRequestOrigin(req);
+  const redirectUri = `${origin}/api/auth/google/callback`;
+  const returnTo =
+    typeof req.query.returnTo === "string" && req.query.returnTo.startsWith("/")
+      ? req.query.returnTo
+      : "/";
+
+  const state = jwt.sign(
+    { nonce: crypto.randomBytes(16).toString("hex"), returnTo, origin },
+    SECRET_KEY,
+    { expiresIn: "10m" },
+  );
+
+  const oauthClient = new OAuth2Client(clientId, clientSecret, redirectUri);
+  const authorizeUrl = oauthClient.generateAuthUrl({
+    access_type: "online",
+    scope: ["openid", "email", "profile"],
+    prompt: "select_account",
+    state,
+  });
+
+  return res.redirect(authorizeUrl);
 });
 
-// Alias for legacy/App.jsx calls (optional, but good for backward compat if App.jsx isn't updated immediately)
-app.post("/api/auth/google", (req, res) => {
-  // Redirect internal logic or just forward
-  // We can just reuse the handler if we extracted it, but for now I'll just 307 redirect or duplicate logic?
-  // Easier to just update App.jsx. But to be safe, I'll add a redirect handler.
-  res.redirect(307, "/api/signup/verify-google");
+app.get("/api/auth/google/callback", async (req, res) => {
+  const { code, state, error: oauthError } = req.query;
+  const origin = resolveRequestOrigin(req);
+
+  const redirectWithError = (message, targetOrigin = origin) =>
+    res.redirect(
+      `${targetOrigin}/?auth_error=${encodeURIComponent(message || "Google authentication failed")}`,
+    );
+
+  if (oauthError) {
+    return redirectWithError(String(oauthError));
+  }
+  if (!code || !state || !SECRET_KEY) {
+    return redirectWithError("Missing OAuth state or authorization code");
+  }
+
+  let decodedState;
+  try {
+    decodedState = jwt.verify(String(state), SECRET_KEY);
+  } catch (err) {
+    return redirectWithError("Invalid or expired OAuth state");
+  }
+
+  const targetOrigin = decodedState.origin || origin;
+  const returnTo =
+    typeof decodedState.returnTo === "string" &&
+    decodedState.returnTo.startsWith("/")
+      ? decodedState.returnTo
+      : "/";
+
+  const { clientId, clientSecret } = getGoogleOAuthConfig();
+  if (!clientId || !clientSecret) {
+    return redirectWithError("Google OAuth is not configured", targetOrigin);
+  }
+
+  try {
+    const redirectUri = `${targetOrigin}/api/auth/google/callback`;
+    const googleUser = await exchangeGoogleAuthCode(
+      String(code),
+      clientId,
+      clientSecret,
+      redirectUri,
+    );
+    const user = await resolveOrCreateGoogleUser(googleUser, req);
+    issueGoogleAuthSession(res, user);
+
+    const separator = returnTo.includes("?") ? "&" : "?";
+    return res.redirect(`${targetOrigin}${returnTo}${separator}auth=google_success`);
+  } catch (error) {
+    console.error("Google OAuth Callback Error:", error);
+    return redirectWithError(error.message, targetOrigin);
+  }
 });
 
 // Change Password
@@ -799,6 +1024,10 @@ app.post("/api/auth/change-password", authenticateToken, async (req, res) => {
 
 // 0.1 Get Current Session (Anonymous-safe check returning 200 without 401 console errors)
 app.get("/api/auth/session", async (req, res) => {
+  if (!SECRET_KEY) {
+    return res.json({ authenticated: false, user: null });
+  }
+
   const token =
     req.cookies.auth_token ||
     (req.headers["authorization"] &&
@@ -812,6 +1041,7 @@ app.get("/api/auth/session", async (req, res) => {
     const decoded = jwt.verify(token, SECRET_KEY);
     const user = await dal.getUserById(decoded.id);
     if (!user) {
+      clearAuthCookie(res);
       return res.json({ authenticated: false, user: null });
     }
     const { passwordHash, ...safeUser } = user;
@@ -821,6 +1051,7 @@ app.get("/api/auth/session", async (req, res) => {
     });
   } catch (err) {
     if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+      clearAuthCookie(res);
       return res.json({ authenticated: false, user: null });
     }
     console.error("Session Check Error:", err);
@@ -882,13 +1113,14 @@ app.patch("/api/auth/profile", authenticateToken, async (req, res) => {
 app.post("/api/auth/register", async (req, res) => {
   const { name, email, password, role, accountType } = req.body;
 
-  if (!name || !email || !password) {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!name || !normalizedEmail || !password) {
     return res
       .status(400)
       .json({ error: "Name, email, and password are required." });
   }
 
-  const existingUser = await dal.getUserByEmail(email);
+  const existingUser = await dal.getUserByEmail(normalizedEmail);
   if (existingUser) {
     return res
       .status(400)
@@ -901,7 +1133,7 @@ app.post("/api/auth/register", async (req, res) => {
     (req.headers["authorization"] &&
       req.headers["authorization"].split(" ")[1]);
 
-  if (maybeToken) {
+  if (maybeToken && SECRET_KEY) {
     try {
       const decoded = jwt.verify(maybeToken, SECRET_KEY);
       actingUser = await dal.getUserById(decoded.id);
@@ -911,11 +1143,16 @@ app.post("/api/auth/register", async (req, res) => {
   }
 
   const isAdminRequest = isAdminRole(actingUser?.role);
+  if (!isAdminRequest && !SECRET_KEY) {
+    return res.status(503).json({
+      error: "Authentication session signing is not configured on the server",
+    });
+  }
   const hashedPassword = await hashPassword(password);
 
   const newUser = await dal.createUser({
     name: xss(name),
-    email: xss(email),
+    email: xss(normalizedEmail),
     passwordHash: hashedPassword,
     role: resolveRequestedRole(role, isAdminRequest),
     accountType: accountType || "Auto",
@@ -2057,15 +2294,23 @@ app.post(
 app.post("/api/login", async (req, res) => {
   const { username, password } = req.body; // username is email for clients
 
-  if (!username || !password) {
+  const normalizedUsername =
+    typeof username === "string" ? username.trim().toLowerCase() : "";
+  if (!normalizedUsername || !password) {
     return res
       .status(400)
       .json({ error: "Email/Username and password are required" });
   }
 
+  if (!SECRET_KEY) {
+    return res.status(503).json({
+      error: "Authentication session signing is not configured on the server",
+    });
+  }
+
   try {
     // 2. Check for real user in DB
-    const user = await dal.getUserByEmail(username);
+    const user = await dal.getUserByEmail(normalizedUsername);
 
     if (!user) {
       return res.status(401).json({ error: "Invalid credentials" });

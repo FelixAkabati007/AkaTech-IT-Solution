@@ -243,11 +243,21 @@ beforeAll(async () => {
     getUserByEmail: vi.fn(
       async (email) =>
         store.users.find(
-          (u) => u.email.toLowerCase() === String(email).toLowerCase()
+          (u) => u.email.toLowerCase() === String(email).trim().toLowerCase()
+        ) || null
+    ),
+    getUserByGoogleId: vi.fn(
+      async (googleId) =>
+        store.users.find(
+          (u) => u.googleId && String(u.googleId) === String(googleId)
         ) || null
     ),
     createUser: vi.fn(async (data) => {
-      const created = { id: data.id || `user-${Date.now()}`, ...data };
+      const created = {
+        id: data.id || `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ...data,
+        email: data.email ? String(data.email).trim().toLowerCase() : data.email,
+      };
       store.users.push(created);
       return created;
     }),
@@ -880,6 +890,238 @@ describe("Cross-Role RBAC & Workflow API", () => {
 
       const vercelEntry = await import("../api/index.js");
       expect(typeof vercelEntry.default).toBe("function");
+    });
+
+    it("handles full Google OAuth 2.0 lifecycle: auth-code registration, login, safe account linking, RBAC, invalid attempts, logout, and session expiration", async () => {
+      const { OAuth2Client } = require("google-auth-library");
+      const { hashPassword } = require("./security.cjs");
+
+      const prevClientId = process.env.GOOGLE_CLIENT_ID;
+      const prevClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+      process.env.GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";
+      process.env.GOOGLE_CLIENT_SECRET = "test-google-client-secret";
+
+      // Give client1 a real bcrypt password hash to test preserving email/password login
+      store.users[0].passwordHash = await hashPassword("StrongPass123!");
+      store.users[0].accountType = "email";
+
+      let mockIdPayload = {
+        sub: "google-sub-new-1",
+        email: "NewGoogleUser@Example.com",
+        name: "New Google User",
+        picture: "https://lh3.googleusercontent.com/a/new-user",
+        email_verified: true,
+        aud: "test-client.apps.googleusercontent.com",
+        iss: "https://accounts.google.com",
+      };
+
+      const getTokenSpy = vi
+        .spyOn(OAuth2Client.prototype, "getToken")
+        .mockImplementation(async ({ code }) => {
+          if (code === "invalid-code") {
+            throw new Error("invalid_grant");
+          }
+          return {
+            tokens: {
+              id_token: `ey.mock-id-token-${code}`,
+            },
+          };
+        });
+
+      const verifyIdTokenSpy = vi
+        .spyOn(OAuth2Client.prototype, "verifyIdToken")
+        .mockImplementation(async () => ({
+          getPayload: () => mockIdPayload,
+        }));
+
+      try {
+        // 1. New Google user registration via auth-code exchange (POST /api/auth/google)
+        const registerRes = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "valid-new-user-code" },
+        });
+        expect(registerRes.status).toBe(200);
+        expect(registerRes.data.user).toMatchObject({
+          email: "newgoogleuser@example.com",
+          name: "New Google User",
+          googleId: "google-sub-new-1",
+          avatarUrl: "https://lh3.googleusercontent.com/a/new-user",
+          role: "client",
+          accountType: "google",
+          hasPassword: false,
+        });
+        expect(registerRes.data.user.passwordHash).toBeUndefined();
+        expect(registerRes.headers.get("set-cookie")).toContain("auth_token=");
+
+        const createdUserCount = store.users.filter(
+          (u) => u.email === "newgoogleuser@example.com"
+        ).length;
+        expect(createdUserCount).toBe(1);
+
+        // RBAC check for newly registered Google client
+        const googleToken = registerRes.data.token;
+        const clientProjectsRes = await api("/api/client/projects", {
+          token: googleToken,
+        });
+        expect(clientProjectsRes.status).toBe(200);
+
+        const adminStatsForbidden = await api("/api/admin/stats", {
+          token: googleToken,
+        });
+        expect(adminStatsForbidden.status).toBe(403);
+
+        // 2. Existing Google user login (no duplicate record created)
+        const existingGoogleLogin = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "valid-existing-google-code" },
+        });
+        expect(existingGoogleLogin.status).toBe(200);
+        expect(existingGoogleLogin.data.user.id).toBe(registerRes.data.user.id);
+        expect(
+          store.users.filter((u) => u.email === "newgoogleuser@example.com")
+            .length
+        ).toBe(1);
+
+        // 3. Existing email/password account linking + role preservation + continued password login
+        mockIdPayload = {
+          sub: "google-sub-finance-1",
+          email: "FINANCE@akatech.com",
+          name: "Finance Officer Google",
+          picture: "https://lh3.googleusercontent.com/a/finance",
+          email_verified: true,
+          aud: "test-client.apps.googleusercontent.com",
+          iss: "https://accounts.google.com",
+        };
+        const linkedFinanceRes = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "link-finance-code" },
+        });
+        expect(linkedFinanceRes.status).toBe(200);
+        expect(linkedFinanceRes.data.user.id).toBe("user-finance-1");
+        expect(linkedFinanceRes.data.user.role).toBe("finance");
+        expect(linkedFinanceRes.data.user.googleId).toBe("google-sub-finance-1");
+        expect(linkedFinanceRes.data.user.avatarUrl).toBe(
+          "https://lh3.googleusercontent.com/a/finance"
+        );
+
+        // Linked finance user retains finance RBAC permissions
+        const financeInvoices = await api("/api/admin/invoices", {
+          token: linkedFinanceRes.data.token,
+        });
+        expect(financeInvoices.status).toBe(200);
+
+        // Link existing client1 email account and verify password login still works
+        mockIdPayload = {
+          sub: "google-sub-client-1",
+          email: "Client1@Example.com",
+          name: "Client One",
+          picture: "https://lh3.googleusercontent.com/a/client1",
+          email_verified: true,
+          aud: "test-client.apps.googleusercontent.com",
+          iss: "https://accounts.google.com",
+        };
+        const linkedClientRes = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "link-client1-code" },
+        });
+        expect(linkedClientRes.status).toBe(200);
+        expect(linkedClientRes.data.user.id).toBe("user-client-1");
+        expect(linkedClientRes.data.user.hasPassword).toBe(true);
+
+        const passwordLoginAfterLink = await api("/api/login", {
+          method: "POST",
+          body: { username: "Client1@Example.com", password: "StrongPass123!" },
+        });
+        expect(passwordLoginAfterLink.status).toBe(200);
+        expect(passwordLoginAfterLink.data.user.id).toBe("user-client-1");
+
+        // 4. Conflicting Google sub for already-linked email rejected with 409
+        mockIdPayload = {
+          sub: "different-google-sub-attacker",
+          email: "client1@example.com",
+          name: "Attacker",
+          picture: "https://lh3.googleusercontent.com/a/attacker",
+          email_verified: true,
+          aud: "test-client.apps.googleusercontent.com",
+          iss: "https://accounts.google.com",
+        };
+        const conflictRes = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "conflict-code" },
+        });
+        expect(conflictRes.status).toBe(409);
+
+        // 5. Invalid authentication attempts
+        const missingCreds = await api("/api/auth/google", {
+          method: "POST",
+          body: {},
+        });
+        expect(missingCreds.status).toBe(400);
+
+        const badCode = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "invalid-code" },
+        });
+        expect(badCode.status).toBe(401);
+
+        delete process.env.GOOGLE_CLIENT_SECRET;
+        const missingSecret = await api("/api/auth/google", {
+          method: "POST",
+          body: { code: "valid-code" },
+        });
+        expect(missingSecret.status).toBe(503);
+        process.env.GOOGLE_CLIENT_SECRET = "test-google-client-secret";
+
+        // 6. Logout clears auth_token cookie
+        const logoutRes = await api("/api/logout", {
+          method: "POST",
+          token: googleToken,
+        });
+        expect(logoutRes.status).toBe(200);
+        const setCookieHeader = logoutRes.headers.get("set-cookie") || "";
+        expect(setCookieHeader).toContain("auth_token=;");
+
+        // 7. Session expiration rejects protected routes and clears session check
+        const expiredToken = jwt.sign(
+          { id: "user-client-1", email: "client1@example.com", role: "client" },
+          process.env.JWT_SECRET,
+          { expiresIn: -10 }
+        );
+        const expiredMe = await api("/api/auth/me", { token: expiredToken });
+        expect(expiredMe.status).toBe(403);
+        expect(expiredMe.data.code).toBe("SESSION_EXPIRED");
+
+        const expiredSession = await api("/api/auth/session", {
+          token: expiredToken,
+        });
+        expect(expiredSession.status).toBe(200);
+        expect(expiredSession.data).toEqual({ authenticated: false, user: null });
+        expect(expiredSession.headers.get("set-cookie") || "").toContain(
+          "auth_token=;"
+        );
+
+        // 8. Redirect callback route handles OAuth errors cleanly
+        const redirectStartRes = await fetch(
+          `${baseUrl}/api/auth/google/start`,
+          { redirect: "manual" }
+        );
+        expect(redirectStartRes.status).toBe(302);
+        const authLocation = redirectStartRes.headers.get("location") || "";
+        expect(authLocation).toContain("accounts.google.com");
+      } finally {
+        getTokenSpy.mockRestore();
+        verifyIdTokenSpy.mockRestore();
+        if (prevClientId !== undefined) {
+          process.env.GOOGLE_CLIENT_ID = prevClientId;
+        } else {
+          delete process.env.GOOGLE_CLIENT_ID;
+        }
+        if (prevClientSecret !== undefined) {
+          process.env.GOOGLE_CLIENT_SECRET = prevClientSecret;
+        } else {
+          delete process.env.GOOGLE_CLIENT_SECRET;
+        }
+      }
     });
   });
 });

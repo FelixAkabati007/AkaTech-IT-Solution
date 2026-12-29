@@ -81,9 +81,26 @@ const getDashboardStats = async () => {
     throw error;
   }
 };
+const normalizeEmail = (email) =>
+  typeof email === "string" ? email.trim().toLowerCase() : "";
+
 const getUserByEmail = async (email) => {
   if (!db) return null;
-  const result = await db.select().from(users).where(eq(users.email, email));
+  const normalized = normalizeEmail(email);
+  if (!normalized) return null;
+  const result = await db
+    .select()
+    .from(users)
+    .where(sql`LOWER(TRIM(${users.email})) = ${normalized}`);
+  return result[0];
+};
+
+const getUserByGoogleId = async (googleId) => {
+  if (!db || !googleId) return null;
+  const result = await db
+    .select()
+    .from(users)
+    .where(eq(users.googleId, String(googleId)));
   return result[0];
 };
 
@@ -95,7 +112,11 @@ const getUserById = async (id) => {
 
 const createUser = async (userData) => {
   if (!db) return null;
-  const result = await db.insert(users).values(userData).returning();
+  const normalizedData = {
+    ...userData,
+    ...(userData.email ? { email: normalizeEmail(userData.email) } : {}),
+  };
+  const result = await db.insert(users).values(normalizedData).returning();
   return result[0];
 };
 
@@ -261,6 +282,7 @@ const setSystemSetting = async (key, value) => {
 
 module.exports = {
   getUserByEmail,
+  getUserByGoogleId,
   getUserById,
   createUser,
   updateUser: async (id, data) => {

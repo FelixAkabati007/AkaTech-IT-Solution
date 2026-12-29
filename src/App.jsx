@@ -102,6 +102,26 @@ export default function App() {
   const { mode, cycleTheme } = useTheme();
 
   useEffect(() => {
+    const params =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : null;
+    const oauthResult = params?.get("auth");
+    const oauthError = params?.get("auth_error");
+
+    if (params && (oauthResult || oauthError)) {
+      params.delete("auth");
+      params.delete("auth_error");
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, document.title, nextUrl);
+    }
+
+    if (oauthError) {
+      console.error("Google OAuth redirect error:", oauthError);
+      setAuthModalOpen(true);
+    }
+
     // Attempt to fetch user session without triggering 401 errors for anonymous visitors
     fetch("/api/auth/session", {
       credentials: "include",
@@ -113,6 +133,10 @@ export default function App() {
       .then((data) => {
         if (data?.authenticated && data?.user) {
           setUser(data.user);
+          if (oauthResult === "google_success") {
+            setAuthModalOpen(false);
+            setView("dashboard");
+          }
         } else {
           setUser(null);
         }
@@ -162,7 +186,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    fetch("/api/logout", { method: "POST", credentials: "include" })
+    return fetch("/api/logout", { method: "POST", credentials: "include" })
       .then(() => {
         setUser(null);
         setView("landing");
@@ -182,23 +206,26 @@ export default function App() {
     if (newView !== "plan-completion") setSelectedPlan(null);
   };
 
-  const handleGoogleLogin = (tokenResponse) => {
+  const handleGoogleLogin = (oauthResponse) => {
+    const code = oauthResponse?.code || null;
     const token =
-      tokenResponse?.access_token ||
-      tokenResponse?.credential ||
-      tokenResponse?.id_token ||
-      (typeof tokenResponse === "string" ? tokenResponse : null);
+      oauthResponse?.credential ||
+      oauthResponse?.id_token ||
+      oauthResponse?.access_token ||
+      (typeof oauthResponse === "string" ? oauthResponse : null);
 
-    if (!token) {
-      return Promise.reject(new Error("No valid token received from Google"));
+    if (!code && !token) {
+      return Promise.reject(
+        new Error("No valid authorization code or token received from Google")
+      );
     }
 
-    return fetch("/api/signup/verify-google", {
+    return fetch("/api/auth/google", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(code ? { code } : { token }),
       credentials: "include",
     })
       .then(async (res) => {

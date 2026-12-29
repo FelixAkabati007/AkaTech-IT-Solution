@@ -20,10 +20,12 @@ export const AuthModal = ({
   const modalRef = useRef(null);
 
   const googleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
+    flow: "auth-code",
+    ux_mode: "popup",
+    onSuccess: async (codeResponse) => {
       try {
         if (onGoogleLogin) {
-          const loggedInUser = await onGoogleLogin(tokenResponse);
+          const loggedInUser = await onGoogleLogin(codeResponse);
           addToast(
             `Welcome back, ${loggedInUser?.name || loggedInUser?.email || "User"}!`,
             "success"
