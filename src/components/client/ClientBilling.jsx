@@ -104,7 +104,7 @@ export const ClientBilling = ({ user }) => {
         const rawStatus = (inv.status || "unpaid").toLowerCase();
         let status =
           rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
-        if (rawStatus === "sent") status = "Unpaid";
+        if (["sent", "issued", "due"].includes(rawStatus)) status = "Unpaid";
 
         return {
           uuid: inv.id,
@@ -464,11 +464,11 @@ export const ClientBilling = ({ user }) => {
     }
   };
 
+  const isPayableInvoice = (invoice) =>
+    ["Unpaid", "Sent", "Overdue", "Issued", "Due"].includes(invoice?.status);
+
   const payableInvoices = useMemo(
-    () =>
-      invoices.filter((inv) =>
-        ["Unpaid", "Sent", "Overdue"].includes(inv.status),
-      ),
+    () => invoices.filter(isPayableInvoice),
     [invoices],
   );
 
@@ -479,6 +479,27 @@ export const ClientBilling = ({ user }) => {
     }
     setPaymentInvoice(invoice);
     setIsPaymentModalOpen(true);
+  };
+
+  const handleInvoiceSelect = (invoice) => {
+    if (!invoice) return;
+    if (isPayableInvoice(invoice)) {
+      handlePayNow(invoice);
+      return;
+    }
+    if (invoice.status === "Requested" || invoice.status === "Draft") {
+      addToast(
+        `Invoice #${invoice.id} is awaiting admin confirmation. Once sent, click it to choose a payment method.`,
+        "info",
+      );
+      return;
+    }
+    if (invoice.status === "Paid") {
+      addToast(
+        `Invoice #${invoice.id} is already paid. Click Download to save your receipt.`,
+        "info",
+      );
+    }
   };
 
   const processPayment = async (e) => {
@@ -1091,6 +1112,10 @@ export const ClientBilling = ({ user }) => {
       {/* Payment Modal */}
       {isPaymentModalOpen && paymentInvoice && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="payment-modal-title"
+          data-testid="payment-methods-modal"
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
           onClick={() => setIsPaymentModalOpen(false)}
         >
@@ -1098,12 +1123,22 @@ export const ClientBilling = ({ user }) => {
             className="bg-white dark:bg-akatech-card p-6 rounded-lg w-full max-w-md border border-gray-200 dark:border-white/10 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                <Icons.CreditCard className="w-5 h-5 text-akatech-gold" />
-                Pay Invoice #{paymentInvoice.id}
-              </h3>
+            <div className="flex justify-between items-center mb-5">
+              <div>
+                <h3
+                  id="payment-modal-title"
+                  className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2"
+                >
+                  <Icons.CreditCard className="w-5 h-5 text-akatech-gold" />
+                  Pay Invoice #{paymentInvoice.id}
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Select an accepted payment method below to complete payment
+                </p>
+              </div>
               <button
+                type="button"
+                aria-label="Close payment modal"
                 onClick={() => setIsPaymentModalOpen(false)}
                 className="text-gray-400 hover:text-red-500"
               >
@@ -1111,8 +1146,14 @@ export const ClientBilling = ({ user }) => {
               </button>
             </div>
 
-            <div className="mb-6 bg-gray-50 dark:bg-white/5 p-4 rounded-lg border border-gray-100 dark:border-white/5">
-              <div className="flex justify-between mb-2">
+            <div className="mb-5 bg-gray-50 dark:bg-white/5 p-4 rounded-lg border border-gray-100 dark:border-white/5 space-y-1.5">
+              <div className="flex justify-between items-center text-xs text-gray-500 dark:text-gray-400">
+                <span>Project:</span>
+                <span className="font-semibold text-gray-900 dark:text-white truncate max-w-[230px]">
+                  {getDisplayProject(paymentInvoice)}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
                 <span className="text-gray-500 text-sm">Amount Due:</span>
                 <span className="font-bold text-xl text-gray-900 dark:text-white">
                   GH₵ {paymentInvoice.amount.toFixed(2)}
@@ -1120,28 +1161,34 @@ export const ClientBilling = ({ user }) => {
               </div>
               <div className="flex justify-between text-xs text-gray-400">
                 <span>Due Date: {paymentInvoice.dueDate}</span>
+                <span>Status: {paymentInvoice.status}</span>
               </div>
             </div>
 
-            <div className="flex gap-2 mb-4">
-              {["card", "momo", "bank"].map((method) => (
-                <button
-                  key={method}
-                  type="button"
-                  onClick={() => setPaymentMethod(method)}
-                  className={`flex-1 py-2 min-h-[48px] text-xs font-bold uppercase rounded-md border transition-all ${
-                    paymentMethod === method
-                      ? "border-akatech-gold bg-akatech-gold/10 text-akatech-gold"
-                      : "border-gray-200 dark:border-white/10 text-gray-500 hover:border-gray-300 dark:hover:border-white/20"
-                  }`}
-                >
-                  {method === "momo"
-                    ? "Mobile Money"
-                    : method === "bank"
-                      ? "Bank Transfer"
-                      : "Credit Card"}
-                </button>
-              ))}
+            <div className="mb-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
+                Choose Accepted Payment Method
+              </p>
+              <div className="flex gap-2">
+                {["card", "momo", "bank"].map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setPaymentMethod(method)}
+                    className={`flex-1 py-2 min-h-[48px] text-xs font-bold uppercase rounded-md border transition-all ${
+                      paymentMethod === method
+                        ? "border-akatech-gold bg-akatech-gold/10 text-akatech-gold"
+                        : "border-gray-200 dark:border-white/10 text-gray-500 hover:border-gray-300 dark:hover:border-white/20"
+                    }`}
+                  >
+                    {method === "momo"
+                      ? "Mobile Money"
+                      : method === "bank"
+                        ? "Bank Transfer"
+                        : "Credit Card"}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <form onSubmit={processPayment} className="space-y-4">
@@ -1319,88 +1366,123 @@ export const ClientBilling = ({ user }) => {
       {/* Mobile Card View */}
       <div className="md:hidden space-y-4 mb-6">
         {currentInvoices.length > 0 ? (
-          currentInvoices.map((invoice) => (
-            <div
-              key={invoice.id}
-              className="bg-white dark:bg-akatech-card p-4 rounded-lg border border-gray-200 dark:border-white/10 shadow-sm"
-            >
-              <div className="flex justify-between items-start mb-3">
-                <div>
-                  <span className="text-xs font-mono text-gray-500 dark:text-gray-400 block mb-1">
-                    #{invoice.id}
-                  </span>
-                  <h4 className="font-bold text-gray-900 dark:text-white">
-                    {getDisplayProject(invoice)}
-                  </h4>
-                </div>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(
-                    invoice.status,
-                  )}`}
-                >
-                  {invoice.status}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 mb-4 text-sm">
-                <div>
-                  <p className="text-gray-500 dark:text-gray-400 text-xs">
-                    Due Date
-                  </p>
-                  <p className="font-medium text-gray-900 dark:text-white">
-                    {invoice.dueDate}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-gray-500 dark:text-gray-400 text-xs">
-                    Amount
-                  </p>
-                  <p className="font-mono font-bold text-gray-900 dark:text-white">
-                    GH₵ {invoice.amount.toFixed(2)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-white/5">
-                {(invoice.status === "Unpaid" ||
-                  invoice.status === "Sent" ||
-                  invoice.status === "Overdue") && (
-                  <button
-                    onClick={() => handlePayNow(invoice)}
-                    className="flex-1 py-3 bg-green-600/10 text-green-600 hover:bg-green-600/20 rounded-lg text-xs font-bold uppercase transition-colors min-h-[48px] flex items-center justify-center"
+          currentInvoices.map((invoice) => {
+            const payable = isPayableInvoice(invoice);
+            return (
+              <div
+                key={invoice.id}
+                onClick={() => handleInvoiceSelect(invoice)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleInvoiceSelect(invoice);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                className={`bg-white dark:bg-akatech-card p-4 rounded-lg border shadow-sm transition-all cursor-pointer ${
+                  payable
+                    ? "border-akatech-gold/40 hover:border-akatech-gold hover:shadow-md"
+                    : "border-gray-200 dark:border-white/10"
+                }`}
+              >
+                <div className="flex justify-between items-start mb-3">
+                  <div>
+                    <span className="text-xs font-mono text-gray-500 dark:text-gray-400 block mb-1">
+                      #{invoice.id}
+                    </span>
+                    <h4 className="font-bold text-gray-900 dark:text-white">
+                      {getDisplayProject(invoice)}
+                    </h4>
+                    {payable && (
+                      <span className="text-[11px] font-medium text-akatech-goldDark dark:text-akatech-gold">
+                        Tap invoice to choose payment method
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(
+                      invoice.status,
+                    )}`}
                   >
-                    Pay Now
+                    {invoice.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 mb-4 text-sm">
+                  <div>
+                    <p className="text-gray-500 dark:text-gray-400 text-xs">
+                      Due Date
+                    </p>
+                    <p className="font-medium text-gray-900 dark:text-white">
+                      {invoice.dueDate}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-gray-500 dark:text-gray-400 text-xs">
+                      Amount
+                    </p>
+                    <p className="font-mono font-bold text-gray-900 dark:text-white">
+                      GH₵ {invoice.amount.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-white/5">
+                  {payable && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePayNow(invoice);
+                      }}
+                      className="flex-1 py-3 bg-green-600/10 text-green-600 hover:bg-green-600/20 rounded-lg text-xs font-bold uppercase transition-colors min-h-[48px] flex items-center justify-center"
+                    >
+                      Pay Now
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDownloadInvoice(invoice);
+                    }}
+                    className="p-3 text-gray-400 hover:text-akatech-gold bg-gray-50 dark:bg-white/5 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
+                    title="Download"
+                  >
+                    <Icons.Download className="w-5 h-5" />
                   </button>
-                )}
-                <button
-                  onClick={() => handleDownloadInvoice(invoice)}
-                  className="p-3 text-gray-400 hover:text-akatech-gold bg-gray-50 dark:bg-white/5 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
-                  title="Download"
-                >
-                  <Icons.Download className="w-5 h-5" />
-                </button>
-                {(invoice.status === "Requested" ||
-                  invoice.status === "Draft") && (
-                  <>
-                    <button
-                      onClick={() => handleEditRequest(invoice)}
-                      className="p-3 text-blue-400 hover:text-blue-600 bg-blue-50 dark:bg-blue-900/10 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
-                      title="Edit"
-                    >
-                      <Icons.Edit className="w-5 h-5" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteRequest(invoice)}
-                      className="p-3 text-red-400 hover:text-red-600 bg-red-50 dark:bg-red-900/10 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
-                      title="Delete"
-                    >
-                      <Icons.Trash className="w-5 h-5" />
-                    </button>
-                  </>
-                )}
+                  {(invoice.status === "Requested" ||
+                    invoice.status === "Draft") && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleEditRequest(invoice);
+                        }}
+                        className="p-3 text-blue-400 hover:text-blue-600 bg-blue-50 dark:bg-blue-900/10 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
+                        title="Edit"
+                      >
+                        <Icons.Edit className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteRequest(invoice);
+                        }}
+                        className="p-3 text-red-400 hover:text-red-600 bg-red-50 dark:bg-red-900/10 rounded-lg transition-colors min-h-[48px] min-w-[48px] flex items-center justify-center"
+                        title="Delete"
+                      >
+                        <Icons.Trash className="w-5 h-5" />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         ) : (
           <div className="text-center py-8 text-gray-500 dark:text-gray-400">
             <Icons.ShoppingBag className="w-12 h-12 mx-auto mb-3 opacity-20" />
@@ -1443,89 +1525,121 @@ export const ClientBilling = ({ user }) => {
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-white/5">
               {currentInvoices.length > 0 ? (
-                currentInvoices.map((invoice) => (
-                  <tr
-                    key={invoice.id}
-                    className="hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
-                  >
-                    <td className="px-6 py-4 font-mono text-gray-600 dark:text-gray-300">
-                      {invoice.id}
-                    </td>
-                    <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">
-                      {getDisplayProject(invoice)}
-                    </td>
-                    <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
-                      {invoice.date}
-                    </td>
-                    <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
-                      {invoice.dueDate}
-                    </td>
-                    <td className="px-6 py-4 font-mono font-medium text-gray-900 dark:text-white">
-                      GH₵ {invoice.amount.toFixed(2)}
-                    </td>
-                    <td className="px-6 py-4 font-mono font-medium text-green-600 dark:text-green-400">
-                      GH₵{" "}
-                      {(invoice.status === "Paid" ? invoice.amount : 0).toFixed(
-                        2,
-                      )}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(
-                          invoice.status,
-                        )}`}
-                      >
-                        {invoice.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right space-x-2">
-                      {(invoice.status === "Unpaid" ||
-                        invoice.status === "Sent" ||
-                        invoice.status === "Overdue") && (
-                        <button
-                          onClick={() => handlePayNow(invoice)}
-                          className="text-green-600 hover:text-green-900 font-bold text-xs uppercase"
-                        >
-                          Pay
-                        </button>
-                      )}
-                      {invoice.status === "Requested" && (
+                currentInvoices.map((invoice) => {
+                  const payable = isPayableInvoice(invoice);
+                  return (
+                    <tr
+                      key={invoice.id}
+                      onClick={() => handleInvoiceSelect(invoice)}
+                      title={
+                        payable
+                          ? "Click to choose an accepted payment method"
+                          : undefined
+                      }
+                      className={`transition-colors cursor-pointer ${
+                        payable
+                          ? "hover:bg-amber-50/70 dark:hover:bg-akatech-gold/10"
+                          : "hover:bg-gray-50 dark:hover:bg-white/5"
+                      }`}
+                    >
+                      <td className="px-6 py-4 font-mono text-gray-600 dark:text-gray-300">
+                        {invoice.id}
+                      </td>
+                      <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">
+                        <div>{getDisplayProject(invoice)}</div>
+                        {payable && (
+                          <span className="text-[11px] font-normal text-akatech-goldDark dark:text-akatech-gold">
+                            Click row to choose payment method
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
+                        {invoice.date}
+                      </td>
+                      <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
+                        {invoice.dueDate}
+                      </td>
+                      <td className="px-6 py-4 font-mono font-medium text-gray-900 dark:text-white">
+                        GH₵ {invoice.amount.toFixed(2)}
+                      </td>
+                      <td className="px-6 py-4 font-mono font-medium text-green-600 dark:text-green-400">
+                        GH₵{" "}
+                        {(invoice.status === "Paid" ? invoice.amount : 0).toFixed(
+                          2,
+                        )}
+                      </td>
+                      <td className="px-6 py-4">
                         <span
-                          className="text-xs text-gray-500 italic mr-2"
-                          title="Waiting for admin approval"
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(
+                            invoice.status,
+                          )}`}
                         >
-                          Pending Approval
+                          {invoice.status}
                         </span>
-                      )}
-                      <button
-                        onClick={() => handleDownloadInvoice(invoice)}
-                        className="text-gray-400 hover:text-akatech-gold transition-colors"
-                        title="Download"
-                      >
-                        <Icons.Download className="w-4 h-4" />
-                      </button>
-                      {(invoice.status === "Requested" ||
-                        invoice.status === "Draft") && (
-                        <>
+                      </td>
+                      <td className="px-6 py-4 text-right space-x-2">
+                        {payable && (
                           <button
-                            onClick={() => handleEditRequest(invoice)}
-                            className="text-blue-400 hover:text-blue-600 transition-colors"
-                            title="Edit"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlePayNow(invoice);
+                            }}
+                            className="text-green-600 hover:text-green-900 font-bold text-xs uppercase"
                           >
-                            <Icons.Edit className="w-4 h-4" />
+                            Pay
                           </button>
-                          <button
-                            onClick={() => handleDeleteRequest(invoice)}
-                            className="text-red-400 hover:text-red-600 transition-colors"
-                            title="Delete"
+                        )}
+                        {invoice.status === "Requested" && (
+                          <span
+                            className="text-xs text-gray-500 italic mr-2"
+                            title="Waiting for admin approval"
                           >
-                            <Icons.Trash className="w-4 h-4" />
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                            Pending Approval
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDownloadInvoice(invoice);
+                          }}
+                          className="text-gray-400 hover:text-akatech-gold transition-colors"
+                          title="Download"
+                        >
+                          <Icons.Download className="w-4 h-4" />
+                        </button>
+                        {(invoice.status === "Requested" ||
+                          invoice.status === "Draft") && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEditRequest(invoice);
+                              }}
+                              className="text-blue-400 hover:text-blue-600 transition-colors"
+                              title="Edit"
+                            >
+                              <Icons.Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteRequest(invoice);
+                              }}
+                              className="text-red-400 hover:text-red-600 transition-colors"
+                              title="Delete"
+                            >
+                              <Icons.Trash className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td

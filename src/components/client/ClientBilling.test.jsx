@@ -484,4 +484,19 @@ describe("ClientBilling", () => {
       screen.getByLabelText(/MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i)
     ).toBeInTheDocument();
   });
+
+  it("pops up the Accepted Payment Methods modal when clicking a sent project invoice row", async () => {
+    render(<ClientBilling user={mockUser} />);
+
+    const invoiceCell = (await screen.findAllByText("INV-001"))[0];
+    fireEvent.click(invoiceCell);
+
+    const modal = await screen.findByTestId("payment-methods-modal");
+    expect(modal).toBeInTheDocument();
+    expect(modal.textContent).toContain("Choose Accepted Payment Method");
+    expect(modal.textContent).toContain("Test Project");
+    expect(screen.getByRole("button", { name: "Mobile Money" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bank Transfer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Credit Card" })).toBeInTheDocument();
+  });
 });
