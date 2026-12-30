@@ -1,68 +1,44 @@
 import React, { useEffect, useState } from "react";
 
-// Adinkra Symbol Paths (0-100 viewBox)
-const SYMBOLS = [
-  // Adinkrahene (King of Adinkra Symbols - Leadership, Greatness)
-  // Three concentric circles
-  {
-    name: "Adinkrahene",
-    path: "M 50 50 m -35 0 a 35 35 0 1 0 70 0 a 35 35 0 1 0 -70 0 M 50 50 m -23 0 a 23 23 0 1 0 46 0 a 23 23 0 1 0 -46 0 M 50 50 m -12 0 a 12 12 0 1 0 24 0 a 12 12 0 1 0 -24 0",
-    viewBox: "0 0 100 100",
-  },
-  // Duafe (Wooden Comb - Beauty, Hygiene, Feminine Qualities)
-  {
-    name: "Duafe",
-    path: "M20 15 H80 V40 H20 Z M28 40 V85 H32 V40 M42 40 V85 H46 V40 M56 40 V85 H60 V40 M70 40 V85 H74 V40",
-    viewBox: "0 0 100 100",
-  },
-  // Nkyinkyim (Twisting - Initiative, Dynamism, Versatility)
-  {
-    name: "Nkyinkyim",
-    path: "M15 50 Q 30 20 45 50 T 75 50 T 105 50", // Extended path
-    viewBox: "0 0 120 100", // Adjusted viewBox
-  },
-  // Sankofa (Return and Get It - Learning from the Past)
-  // Heart shape stylization
-  {
-    name: "Sankofa",
-    path: "M 50 85 C 10 45 10 15 50 35 C 90 15 90 45 50 85 M 50 35 C 55 25 65 25 70 30 C 75 35 70 45 60 45",
-    viewBox: "0 0 100 100",
-  },
-  // Mpatapo (Knot of Pacification/Reconciliation)
-  // Square knot representation
-  {
-    name: "Mpatapo",
-    path: "M30 30 Q 30 10 50 10 Q 70 10 70 30 Q 70 50 50 50 Q 30 50 30 70 Q 30 90 50 90 Q 70 90 70 70 M 30 30 L 70 70", // Simplified knot
-    viewBox: "0 0 100 100",
-  },
+/**
+ * Authentic textured golden Adinkra symbol sprites extracted from the real
+ * metallic gold reference artwork in /public/adinkra/.
+ */
+export const ADINKRA_SYMBOLS = [
+  { slug: "sankofa", name: "Sankofa" },
+  { slug: "nkyinkyim-spiral", name: "Nkyinkyim (Spiral)" },
+  { slug: "duafe", name: "Duafe" },
+  { slug: "nkyinkyim-zigzag", name: "Nkyinkyim" },
+  { slug: "akoma-ntoso", name: "Akoma Ntoso" },
+  { slug: "akoma", name: "Akoma" },
 ];
 
-const AdinkraBackground = () => {
+export const AdinkraBackground = ({ seedKey = "landing" }) => {
   const [symbols, setSymbols] = useState([]);
 
   useEffect(() => {
     const generateSymbols = () => {
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      if (typeof window === "undefined") return;
+      const width = window.innerWidth || 1280;
+      const height = window.innerHeight || 800;
 
-      // Density: 1 symbol per ~50000px² (adjust for density)
-      // e.g. 1920x1080 = 2,073,600 / 50000 = ~41 symbols
+      // Balanced traditional density (~1 realistic gold symbol per 65,000 px^2, capped cleanly)
       const area = width * height;
-      const targetCount = Math.floor(area / 50000);
+      const targetCount = Math.min(28, Math.max(8, Math.floor(area / 65000)));
 
       const newSymbols = [];
-      const minDistance = 80; // 50px spacing + roughly half symbol size (30-80px)
+      const minDistance = 95;
       let attempts = 0;
-      const maxAttempts = targetCount * 50;
+      const maxAttempts = targetCount * 60;
 
       while (newSymbols.length < targetCount && attempts < maxAttempts) {
         attempts++;
 
-        const size = Math.floor(Math.random() * (80 - 30 + 1)) + 30; // 30px to 80px
-        const x = Math.random() * width;
-        const y = Math.random() * height;
+        const size = Math.floor(Math.random() * (92 - 44 + 1)) + 44; // 44px to 92px
+        const pad = Math.ceil(size * 0.6);
+        const x = pad + Math.random() * Math.max(40, width - pad * 2);
+        const y = pad + Math.random() * Math.max(40, height - pad * 2);
 
-        // Check collision
         let collision = false;
         for (const s of newSymbols) {
           const dx = x - s.x;
@@ -75,14 +51,16 @@ const AdinkraBackground = () => {
         }
 
         if (!collision) {
-          const typeIndex = Math.floor(Math.random() * SYMBOLS.length);
+          const sym =
+            ADINKRA_SYMBOLS[Math.floor(Math.random() * ADINKRA_SYMBOLS.length)];
           newSymbols.push({
-            id: attempts, // unique-ish id
-            ...SYMBOLS[typeIndex],
+            id: `${seedKey}-${attempts}`,
+            ...sym,
             size,
-            x,
-            y,
-            rotation: Math.random() * 360,
+            x: Math.round(x - size / 2),
+            y: Math.round(y - size / 2),
+            rotation: Math.round((Math.random() * 52 - 26) * 10) / 10,
+            opacity: Number((0.14 + Math.random() * 0.1).toFixed(2)),
           });
         }
       }
@@ -95,7 +73,7 @@ const AdinkraBackground = () => {
     let resizeTimer;
     const handleResize = () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(generateSymbols, 300); // Debounce
+      resizeTimer = setTimeout(generateSymbols, 300);
     };
 
     window.addEventListener("resize", handleResize);
@@ -103,30 +81,45 @@ const AdinkraBackground = () => {
       window.removeEventListener("resize", handleResize);
       clearTimeout(resizeTimer);
     };
-  }, []);
+  }, [seedKey]);
 
   return (
     <div
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none dark:hidden"
+      data-testid="adinkra-background"
+      className="fixed inset-0 z-[1] pointer-events-none overflow-hidden select-none"
       aria-hidden="true"
     >
       {symbols.map((s) => (
-        <svg
+        <picture
           key={s.id}
-          viewBox={s.viewBox}
-          width={s.size}
-          height={s.size}
           style={{
             position: "absolute",
-            left: s.x,
-            top: s.y,
+            left: `${s.x}px`,
+            top: `${s.y}px`,
+            width: `${s.size}px`,
+            height: `${s.size}px`,
+            opacity: s.opacity,
             transform: `rotate(${s.rotation}deg)`,
-            filter: "drop-shadow(0px 2px 2px rgba(0,0,0,0.1))",
+            filter: "drop-shadow(0 3px 8px rgba(130, 92, 24, 0.25))",
           }}
-          className="text-akatech-gold/10 fill-current transition-all duration-500 ease-in-out"
         >
-          <path d={s.path} stroke="none" />
-        </svg>
+          <source
+            type="image/webp"
+            srcSet={`/adinkra/${s.slug}.webp 1x, /adinkra/${s.slug}-2x.webp 2x`}
+          />
+          <img
+            src={`/adinkra/${s.slug}.png`}
+            srcSet={`/adinkra/${s.slug}.png 1x, /adinkra/${s.slug}-2x.png 2x`}
+            alt=""
+            width={s.size}
+            height={s.size}
+            loading="lazy"
+            decoding="async"
+            fetchPriority="low"
+            draggable={false}
+            className="w-full h-full object-contain"
+          />
+        </picture>
       ))}
     </div>
   );

@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 export const CookiePolicy = ({ onHome }) => {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-akatech-dark pt-28 pb-12 transition-colors duration-500">
-      <div className="container mx-auto px-4 max-w-3xl">
+      <div className="container mx-auto px-4 max-w-3xl relative z-10">
         <div className="mb-8">
           <button
             onClick={onHome}

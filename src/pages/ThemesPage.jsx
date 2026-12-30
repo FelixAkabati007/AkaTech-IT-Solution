@@ -3,7 +3,7 @@ import React from "react";
 export const ThemesPage = ({ mode, cycleTheme }) => {
   return (
     <section className="py-16 md:py-20 bg-white dark:bg-akatech-dark">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 relative z-10">
         <h2 className="text-3xl md:text-4xl font-serif text-gray-900 dark:text-white mb-6">
           Theme Customization
         </h2>

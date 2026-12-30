@@ -5,6 +5,7 @@ import { ToastProvider } from "@components/ui/ToastProvider";
 import { SyncStatusProvider } from "@components/ui/SyncStatusProvider";
 import { Toaster } from "react-hot-toast";
 import { ScrollProgress } from "@components/ui/ScrollProgress";
+import { AdinkraBackground } from "@components/ui/AdinkraBackground";
 import { Navbar } from "@components/layout/Navbar";
 import { Hero } from "@components/sections/Hero";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
@@ -499,6 +500,7 @@ export default function App() {
                     className="fixed bottom-0 left-0 pointer-events-none w-[220px] md:w-[340px] opacity-15 dark:opacity-15 z-0"
                   />
                 </picture>
+                <AdinkraBackground seedKey={view} />
                 {view === "landing" && <ScrollProgress />}
                 {view !== "dashboard" && (
                   <Navbar
@@ -545,7 +547,7 @@ export default function App() {
                     }
                   >
                     {SHOWCASE_VIEWS.has(view) && (
-                      <div className="pt-20">
+                      <div className="pt-20 relative z-10">
                         <ShowcaseNav onNavigate={handleNavigate} active={view} />
                       </div>
                     )}

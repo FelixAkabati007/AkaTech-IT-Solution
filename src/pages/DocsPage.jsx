@@ -6,7 +6,7 @@ export const DocsPage = () => {
 
   return (
     <section className="py-16 md:py-20 bg-gray-50 dark:bg-akatech-card border-t border-gray-200 dark:border-white/5">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 relative z-10">
         <h2 className="text-3xl md:text-4xl font-serif text-gray-900 dark:text-white mb-6">
           Onboarding & Purchase Guide
         </h2>

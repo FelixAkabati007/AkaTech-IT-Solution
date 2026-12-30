@@ -5,7 +5,7 @@ export const Services = () => (
     id="services"
     className="deferred-section py-16 md:py-24 bg-white/95 dark:bg-black/90 relative transition-colors duration-300"
   >
-    <div className="container mx-auto">
+    <div className="container mx-auto relative z-10">
       <div className="text-center mb-12 md:mb-20">
         <span className="text-akatech-gold text-xs font-bold tracking-[0.2em] uppercase mb-3 block">
           What We Offer

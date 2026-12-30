@@ -893,7 +893,7 @@ export const SignupWizard = ({
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-akatech-dark pt-28 pb-12">
-      <div className="container mx-auto px-4 max-w-4xl">
+      <div className="container mx-auto px-4 max-w-4xl relative z-10">
         {/* Progress Bar */}
         <div className="mb-8">
           <div className="flex justify-between mb-2">

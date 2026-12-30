@@ -7,7 +7,7 @@ export const Pricing = ({ onSelectPlan }) => (
     id="pricing"
     className="deferred-section py-16 md:py-24 bg-white/95 dark:bg-black/90 border-t border-gray-200/50 dark:border-white/5 transition-colors duration-300"
   >
-    <div className="container mx-auto px-4">
+    <div className="container mx-auto px-4 relative z-10">
       <div className="text-center mb-12 md:mb-20">
         <span className="text-akatech-gold text-xs font-bold tracking-[0.2em] uppercase mb-3 block">
           Investment

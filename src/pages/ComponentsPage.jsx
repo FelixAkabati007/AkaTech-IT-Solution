@@ -9,7 +9,7 @@ import { LazyPreview } from "@components/ui/LazyPreview";
 export const ComponentsPage = () => {
   return (
     <section className="py-16 md:py-20 bg-white dark:bg-akatech-dark transition-colors">
-      <div className="container mx-auto">
+      <div className="container mx-auto relative z-10">
         <div className="mb-10">
           <h2 className="text-3xl md:text-4xl font-serif text-gray-900 dark:text-white">
             Component Showcase
