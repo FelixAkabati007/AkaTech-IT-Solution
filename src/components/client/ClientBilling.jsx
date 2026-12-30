@@ -37,7 +37,7 @@ export const ClientBilling = ({ user }) => {
     expiry: "",
     cvv: "",
   });
-  const [paymentMethod, setPaymentMethod] = useState("card");
+  const [paymentMethod, setPaymentMethod] = useState("momo");
   const [paymentReference, setPaymentReference] = useState("");
   const [socketStatus, setSocketStatus] = useState("disconnected");
   const [projectOptions, setProjectOptions] = useState(PROJECT_TYPES);
@@ -474,9 +474,7 @@ export const ClientBilling = ({ user }) => {
 
   const handlePayNow = (invoice, preferredMethod = null) => {
     if (!invoice) return;
-    if (preferredMethod) {
-      setPaymentMethod(preferredMethod);
-    }
+    setPaymentMethod(preferredMethod || "momo");
     setPaymentInvoice(invoice);
     setIsPaymentModalOpen(true);
   };
@@ -582,7 +580,7 @@ export const ClientBilling = ({ user }) => {
         setPaymentInvoice(null);
         setPaymentDetails({ cardNumber: "", expiry: "", cvv: "" });
         setPaymentReference("");
-        setPaymentMethod("card");
+        setPaymentMethod("momo");
       } else {
         addToast(data.error || "Payment failed", "error");
       }
@@ -1170,7 +1168,7 @@ export const ClientBilling = ({ user }) => {
                 Choose Accepted Payment Method
               </p>
               <div className="flex gap-2">
-                {["card", "momo", "bank"].map((method) => (
+                {["momo", "bank", "card"].map((method) => (
                   <button
                     key={method}
                     type="button"

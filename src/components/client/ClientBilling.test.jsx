@@ -262,6 +262,8 @@ describe("ClientBilling", () => {
     const payButtons = screen.getAllByText("Pay");
     fireEvent.click(payButtons[0]);
 
+    fireEvent.click(screen.getByRole("button", { name: "Credit Card" }));
+
     // Fill payment form
     fireEvent.change(screen.getByPlaceholderText("0000 0000 0000 0000"), {
       target: { value: "1234123412341234" },
@@ -498,5 +500,8 @@ describe("ClientBilling", () => {
     expect(screen.getByRole("button", { name: "Mobile Money" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Bank Transfer" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Credit Card" })).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i)
+    ).toBeInTheDocument();
   });
 });
