@@ -3,6 +3,7 @@ import { Icons } from "@components/ui/Icons";
 import { Card } from "@components/ui/Card";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
+import { GuidedStepBar } from "../shared/GuidedStepBar";
 
 export const AdminDashboard = ({ user, setActiveTab }) => {
   const { addToast } = useToast();
@@ -14,6 +15,10 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
     outstandingRevenue: 0,
     pendingTickets: 0,
   });
+  const [workflowCounts, setWorkflowCounts] = useState({
+    pendingSubscriptions: 0,
+    pendingProjects: 0,
+  });
   const [recentLogs, setRecentLogs] = useState([]);
   const [systemHealth, setSystemHealth] = useState({
     serverLoad: 0,
@@ -24,23 +29,68 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
     runtime: "node-server",
   });
 
+  const role = user?.role || "admin";
+  const isFullAdmin = ["admin", "super_admin"].includes(role);
+  const canAccessProjects = isFullAdmin || role === "project_manager";
+  const canAccessFinance = isFullAdmin || role === "finance";
+
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [statsRes, logsRes, healthRes] = await Promise.all([
-          fetch("/api/admin/stats", { credentials: "include" }),
-          fetch("/api/admin/audit-logs", { credentials: "include" }).catch(
-            () => null
-          ),
-          fetch("/api/admin/system-health", { credentials: "include" }).catch(
-            () => null
-          ),
-        ]);
+        const [statsRes, logsRes, healthRes, subsRes, projectsRes] =
+          await Promise.all([
+            fetch("/api/admin/stats", { credentials: "include" }),
+            fetch("/api/admin/audit-logs", { credentials: "include" }).catch(
+              () => null
+            ),
+            fetch("/api/admin/system-health", { credentials: "include" }).catch(
+              () => null
+            ),
+            canAccessFinance
+              ? fetch("/api/subscriptions?limit=50&status=pending", {
+                  credentials: "include",
+                }).catch(() => null)
+              : Promise.resolve(null),
+            canAccessProjects
+              ? fetch("/api/admin/projects", {
+                  credentials: "include",
+                }).catch(() => null)
+              : Promise.resolve(null),
+          ]);
 
         if (!statsRes.ok) throw new Error("Failed to fetch stats");
 
         const data = await statsRes.json();
         setStats(data);
+
+        let pendingSubscriptions = 0;
+        let pendingProjects = 0;
+
+        if (subsRes && subsRes.ok) {
+          const subJson = await subsRes.json().catch(() => null);
+          const list = Array.isArray(subJson?.data)
+            ? subJson.data
+            : Array.isArray(subJson)
+              ? subJson
+              : [];
+          pendingSubscriptions = list.filter(
+            (s) => String(s.status || "").toLowerCase() === "pending"
+          ).length;
+        }
+
+        if (projectsRes && projectsRes.ok) {
+          const projList = await projectsRes.json().catch(() => []);
+          if (Array.isArray(projList)) {
+            pendingProjects = projList.filter(
+              (p) => String(p.status || "pending").toLowerCase() === "pending"
+            ).length;
+          }
+        }
+
+        setWorkflowCounts({
+          pendingSubscriptions,
+          pendingProjects,
+        });
 
         if (logsRes && logsRes.ok) {
           const logsData = await logsRes.json();
@@ -167,12 +217,7 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       window.removeEventListener("subscriptionUpdated", handleCustomEvent);
       clearInterval(healthInterval);
     };
-  }, [socket]);
-
-  const role = user?.role || "admin";
-  const isFullAdmin = ["admin", "super_admin"].includes(role);
-  const canAccessProjects = isFullAdmin || role === "project_manager";
-  const canAccessFinance = isFullAdmin || role === "finance";
+  }, [socket, canAccessFinance, canAccessProjects]);
 
   const statCards = [
     {
@@ -219,6 +264,79 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
     },
   ];
 
+  const adminWorkflowSteps = [
+    {
+      id: "admin-step-plans",
+      title: "Review Clients & Plans",
+      description:
+        workflowCounts.pendingSubscriptions > 0
+          ? `${workflowCounts.pendingSubscriptions} pending plan request(s) waiting for your approval.`
+          : "Approve new client package requests and verify registered users.",
+      status: workflowCounts.pendingSubscriptions > 0 ? "current" : "done",
+      badge:
+        workflowCounts.pendingSubscriptions > 0
+          ? `${workflowCounts.pendingSubscriptions} Pending`
+          : "Clear",
+      actionLabel: canAccessFinance
+        ? "Review Plans"
+        : "Open Client Directory",
+      onAction: () =>
+        setActiveTab && setActiveTab(canAccessFinance ? "subscriptions" : "clients"),
+    },
+    {
+      id: "admin-step-billing",
+      title: "Collect & Verify Invoices",
+      description:
+        (stats.outstandingRevenue || 0) > 0
+          ? `GH₵ ${(stats.outstandingRevenue || 0).toLocaleString()} unpaid across active client invoices.`
+          : "Create invoices, verify MoMo/Card payments, and export PDFs.",
+      status: (stats.outstandingRevenue || 0) > 0 ? "current" : "done",
+      badge:
+        (stats.outstandingRevenue || 0) > 0 ? "Action Needed" : "Settled",
+      actionLabel: "Open Invoices",
+      onAction: () => setActiveTab && setActiveTab("billing"),
+    },
+    {
+      id: "admin-step-projects",
+      title: "Update Builds & Upload Files",
+      description:
+        workflowCounts.pendingProjects > 0
+          ? `${workflowCounts.pendingProjects} project(s) still marked Pending — move to In Progress or upload links.`
+          : "Advance project milestones and attach client deliverables.",
+      status: workflowCounts.pendingProjects > 0 ? "current" : "done",
+      badge:
+        workflowCounts.pendingProjects > 0
+          ? `${workflowCounts.pendingProjects} Waiting`
+          : "On Track",
+      actionLabel: "Manage Projects",
+      onAction: () => setActiveTab && setActiveTab("projects"),
+    },
+    {
+      id: "admin-step-support",
+      title: "Answer Client Support",
+      description:
+        (stats.pendingTickets || 0) > 0
+          ? `${stats.pendingTickets} open ticket(s) waiting for an engineering response.`
+          : "All client tickets and help requests are answered.",
+      status: (stats.pendingTickets || 0) > 0 ? "current" : "done",
+      badge:
+        (stats.pendingTickets || 0) > 0
+          ? `${stats.pendingTickets} Open`
+          : "All Caught Up",
+      actionLabel: "Open Support Queue",
+      onAction: () => setActiveTab && setActiveTab("support"),
+    },
+  ].filter((step) => {
+    if (step.id === "admin-step-billing" && !canAccessFinance) return false;
+    if (
+      (step.id === "admin-step-projects" || step.id === "admin-step-support") &&
+      !canAccessProjects
+    ) {
+      return false;
+    }
+    return true;
+  });
+
   const quickActions = [
     { id: "clients", label: "Manage Clients", icon: Icons.Users, allowed: true },
     { id: "projects", label: "Manage Projects", icon: Icons.Briefcase, allowed: canAccessProjects },
@@ -257,7 +375,7 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
             Operations Overview
           </h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Monitor clients, ongoing software builds, GH₵ revenue, and open support tickets in real time.
+            Follow the daily step-by-step workflow below to approve plans, track payments, and deliver projects.
           </p>
         </div>
         {setActiveTab && (
@@ -276,6 +394,16 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
           </div>
         )}
       </div>
+
+      {/* Step-by-Step Admin Operations Checklist */}
+      {adminWorkflowSteps.length > 0 && (
+        <GuidedStepBar
+          eyebrow="Daily Operations Workflow"
+          title="Step-by-Step Admin Checklist"
+          subtitle="Work left-to-right: approve new requests, confirm payment, update build progress, then close tickets."
+          steps={adminWorkflowSteps}
+        />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
         {statCards.map((stat, i) => {

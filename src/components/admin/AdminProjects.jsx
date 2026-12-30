@@ -484,6 +484,9 @@ export const AdminProjects = () => {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div className="text-[11px] font-medium text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-3 py-2">
+                Step 1: Name &amp; assign client → Step 2: Set current stage → Step 3: Save &amp; attach links.
+              </div>
               <div>
                 <label
                   htmlFor="project-title"
@@ -539,9 +542,9 @@ export const AdminProjects = () => {
                   }
                   className="w-full px-3 py-2 bg-white dark:bg-akatech-card text-gray-900 dark:text-white border border-gray-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-akatech-gold focus:border-transparent outline-none transition-all cursor-pointer"
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Completed">Completed</option>
+                  <option value="Pending">Pending (Waiting to Start)</option>
+                  <option value="In Progress">In Progress (Actively Building)</option>
+                  <option value="Completed">Completed (Ready for Client)</option>
                 </select>
               </div>
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Icons } from "@components/ui/Icons";
+import { GuidedStepBar } from "../shared/GuidedStepBar";
 
 export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
   const [stats, setStats] = useState({
@@ -10,6 +11,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
   });
   const [projects, setProjects] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   useEffect(() => {
     if (!user?.email) return;
@@ -106,6 +108,8 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
         });
       } catch (e) {
         console.error("Dashboard fetch failed", e);
+      } finally {
+        setHasLoaded(true);
       }
     };
 
@@ -122,6 +126,76 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
     subscriptions.find((s) => (s.status || "").toLowerCase() === "active") ||
     subscriptions[0] ||
     null;
+
+  const hasStartedRequest = projects.length > 0 || subscriptions.length > 0;
+  const hasCompletedProject = projects.some(
+    (p) => (p.status || "").toLowerCase() === "completed"
+  );
+  const hasActiveBuild = projects.some((p) => {
+    const st = (p.status || "").toLowerCase();
+    return st === "in-progress" || st === "in progress" || st === "completed";
+  });
+
+  const clientJourneySteps = [
+    {
+      id: "step-request",
+      title: "Submit Project Request",
+      description: hasStartedRequest
+        ? "We have received your software request and details."
+        : "Tell us what website or system you want built in 3 easy steps.",
+      status: hasStartedRequest ? "done" : "current",
+      actionLabel: hasStartedRequest ? "View My Projects" : "Start Request",
+      onAction: () => setActiveTab && setActiveTab("projects"),
+    },
+    {
+      id: "step-payment",
+      title: "Pay Your Invoice",
+      description:
+        stats.invoicesDue > 0
+          ? `GH₵ ${stats.invoicesDue.toFixed(2)} is ready for MTN MoMo, Telecel, or Card.`
+          : hasStartedRequest
+            ? "Your invoice balance is clear and verified."
+            : "Once approved, settle your invoice safely in Billing.",
+      status:
+        stats.invoicesDue > 0
+          ? "current"
+          : hasStartedRequest
+            ? "done"
+            : "upcoming",
+      actionLabel:
+        stats.invoicesDue > 0
+          ? `Pay GH₵ ${stats.invoicesDue.toFixed(0)} Now`
+          : "Open Billing",
+      onAction: () => setActiveTab && setActiveTab("billing"),
+    },
+    {
+      id: "step-build",
+      title: "Share Files & Track Build",
+      description: hasCompletedProject
+        ? "Engineering build finished and milestones verified."
+        : hasActiveBuild
+          ? "Our team is actively building — upload your logo or files anytime."
+          : "Upload your logo, photos, or notes inside My Projects.",
+      status: hasCompletedProject
+        ? "done"
+        : hasStartedRequest && stats.invoicesDue === 0
+          ? "current"
+          : "upcoming",
+      actionLabel: "Open My Projects",
+      onAction: () => setActiveTab && setActiveTab("projects"),
+    },
+    {
+      id: "step-launch",
+      title: "Review & Launch",
+      description: hasCompletedProject
+        ? "Download your deliverables or message support for training."
+        : "Test your finished software, download receipts, and go live.",
+      status: hasCompletedProject ? "done" : "upcoming",
+      actionLabel: hasCompletedProject ? "View Deliverables" : "Ask Support",
+      onAction: () =>
+        setActiveTab && setActiveTab(hasCompletedProject ? "projects" : "support"),
+    },
+  ];
 
   const statCards = [
       {
@@ -172,7 +246,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
             Akwaaba, {firstName}
           </h2>
           <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-            Here is a quick overview of your software builds, package status, and invoices.
+            Follow the 4 simple steps below to launch and manage your project effortlessly.
           </p>
         </div>
         {setActiveTab && (
@@ -194,6 +268,16 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
           </div>
         )}
       </div>
+
+      {/* Step-by-Step Guide */}
+      {hasLoaded && (
+        <GuidedStepBar
+          eyebrow="Client Roadmap"
+          title="Your Step-by-Step Launch Guide"
+          subtitle="Always know what is completed and what to click next — no technical knowledge needed."
+          steps={clientJourneySteps}
+        />
+      )}
 
       {stats.invoicesDue > 0 && (
         <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -13,6 +13,7 @@ export const ClientProjects = ({ user }) => {
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [requestMessage, setRequestMessage] = useState("");
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
+  const [newProjectStep, setNewProjectStep] = useState(1);
   const [newProjectData, setNewProjectData] = useState({
     name: "",
     plan: "Business & Company Growth",
@@ -73,10 +74,13 @@ export const ClientProjects = ({ user }) => {
         };
       });
       setProjects(normalizedProjects);
-      if (selectedProject) {
-        const refreshed = normalizedProjects.find((p) => p.id === selectedProject.id);
-        if (refreshed) setSelectedProject(refreshed);
-      }
+      setSelectedProject((prev) => {
+        if (prev) {
+          const refreshed = normalizedProjects.find((p) => p.id === prev.id);
+          if (refreshed) return refreshed;
+        }
+        return normalizedProjects[0] || null;
+      });
     } catch (err) {
       console.error("Failed to fetch projects", err);
       setProjects([]);
@@ -232,6 +236,7 @@ export const ClientProjects = ({ user }) => {
         throw new Error(data.error || "Failed to submit project request");
       }
       setIsNewProjectModalOpen(false);
+      setNewProjectStep(1);
       setNewProjectData({ name: "", plan: "Business & Company Growth", notes: "" });
       addToast("New project request submitted!", "success");
       await fetchProjects();
@@ -259,7 +264,10 @@ export const ClientProjects = ({ user }) => {
           </div>
           <button
             type="button"
-            onClick={() => setIsNewProjectModalOpen(true)}
+            onClick={() => {
+              setNewProjectStep(1);
+              setIsNewProjectModalOpen(true);
+            }}
             className="px-4 py-2 bg-akatech-gold text-black font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-akatech-goldDark hover:text-white transition-colors flex items-center gap-2 shrink-0"
           >
             <Icons.Plus className="w-4 h-4" />
@@ -515,94 +523,177 @@ export const ClientProjects = ({ user }) => {
         </div>
       )}
 
-      {/* New Project Request Modal */}
+      {/* New Project Request Modal (3-Step Guided Wizard) */}
       {isNewProjectModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="new-project-wizard-title"
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
           onClick={() => setIsNewProjectModalOpen(false)}
         >
           <div
-            className="bg-white dark:bg-akatech-card p-6 rounded-lg w-full max-w-md border border-gray-200 dark:border-white/10 shadow-xl"
+            className="bg-white dark:bg-akatech-card p-6 rounded-2xl w-full max-w-md border border-gray-200 dark:border-white/10 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white">
-                Request New Project
-              </h3>
+            <div className="flex justify-between items-center mb-3">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-akatech-gold">
+                  Step {newProjectStep} of 3
+                </span>
+                <h3
+                  id="new-project-wizard-title"
+                  className="text-xl font-bold text-gray-900 dark:text-white"
+                >
+                  Request New Project
+                </h3>
+              </div>
               <button
                 type="button"
+                aria-label="Close project request wizard"
                 onClick={() => setIsNewProjectModalOpen(false)}
-                className="text-gray-400 hover:text-red-500 transition-colors"
+                className="text-gray-400 hover:text-red-500 transition-colors p-1"
               >
                 <Icons.X className="w-5 h-5" />
               </button>
             </div>
+
+            <progress
+              max={3}
+              value={newProjectStep}
+              aria-label="Project request progress"
+              className="w-full h-1.5 rounded-full overflow-hidden accent-akatech-gold mb-5"
+            />
+
             <form onSubmit={handleCreateProjectRequest} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Project Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newProjectData.name}
-                  onChange={(e) =>
-                    setNewProjectData({ ...newProjectData, name: e.target.value })
-                  }
-                  placeholder="e.g., Company Ecommerce Platform"
-                  className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Package / Plan
-                </label>
-                <select
-                  value={newProjectData.plan}
-                  onChange={(e) =>
-                    setNewProjectData({ ...newProjectData, plan: e.target.value })
-                  }
-                  className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
-                >
-                  {PRICING_PACKAGES.map((pkg) => (
-                    <option key={pkg.name} value={pkg.name}>
-                      {pkg.name}
-                    </option>
-                  ))}
-                  <option value="Custom Enterprise Solution">Custom Enterprise Solution</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Project Brief & Requirements
-                </label>
-                <textarea
-                  required
-                  rows={4}
-                  value={newProjectData.notes}
-                  onChange={(e) =>
-                    setNewProjectData({ ...newProjectData, notes: e.target.value })
-                  }
-                  placeholder="Describe your goals, key features, and target timeline..."
-                  className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none resize-none text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsNewProjectModalOpen(false)}
-                  className="px-4 py-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 text-sm"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-akatech-gold text-black rounded-lg text-sm font-bold hover:bg-akatech-goldDark hover:text-white transition-colors"
-                >
-                  Submit Project Request
-                </button>
+              {newProjectStep === 1 && (
+                <div className="space-y-3">
+                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                    Give your software or website a simple name so you can recognize it easily.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="client-new-project-name"
+                      className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                    >
+                      Project Title
+                    </label>
+                    <input
+                      id="client-new-project-name"
+                      type="text"
+                      required
+                      value={newProjectData.name}
+                      onChange={(e) =>
+                        setNewProjectData({ ...newProjectData, name: e.target.value })
+                      }
+                      placeholder="e.g., Golden Spoon Restaurant POS"
+                      className="w-full px-4 py-2.5 rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {newProjectStep === 2 && (
+                <div className="space-y-3">
+                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                    Pick the service package that best matches what you want us to build.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="client-new-project-plan"
+                      className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                    >
+                      Package / Plan
+                    </label>
+                    <select
+                      id="client-new-project-plan"
+                      value={newProjectData.plan}
+                      onChange={(e) =>
+                        setNewProjectData({ ...newProjectData, plan: e.target.value })
+                      }
+                      className="w-full px-4 py-2.5 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
+                    >
+                      {PRICING_PACKAGES.map((pkg) => (
+                        <option key={pkg.name} value={pkg.name}>
+                          {pkg.name} (GH₵ {pkg.price})
+                        </option>
+                      ))}
+                      <option value="Custom Enterprise Solution">
+                        Custom Enterprise Solution
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {newProjectStep === 3 && (
+                <div className="space-y-3">
+                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                    Briefly describe what your business needs and when you want to launch.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="client-new-project-notes"
+                      className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                    >
+                      Project Brief &amp; Requirements
+                    </label>
+                    <textarea
+                      id="client-new-project-notes"
+                      required
+                      rows={4}
+                      value={newProjectData.notes}
+                      onChange={(e) =>
+                        setNewProjectData({ ...newProjectData, notes: e.target.value })
+                      }
+                      placeholder="Describe your goals, key features, and target timeline..."
+                      className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none resize-none text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-between items-center gap-3 pt-2">
+                {newProjectStep > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setNewProjectStep((s) => Math.max(1, s - 1))}
+                    className="px-4 py-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white text-sm font-medium"
+                  >
+                    Back
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsNewProjectModalOpen(false)}
+                    className="px-4 py-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 text-sm"
+                  >
+                    Cancel
+                  </button>
+                )}
+
+                {newProjectStep < 3 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (newProjectStep === 1 && !newProjectData.name.trim()) {
+                        addToast("Please enter a project title first.", "error");
+                        return;
+                      }
+                      setNewProjectStep((s) => Math.min(3, s + 1));
+                    }}
+                    className="px-5 py-2.5 bg-akatech-gold text-black rounded-lg text-sm font-bold hover:bg-akatech-goldDark hover:text-white transition-colors"
+                  >
+                    Next Step →
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-akatech-gold text-black rounded-lg text-sm font-bold hover:bg-akatech-goldDark hover:text-white transition-colors"
+                  >
+                    Submit Project Request
+                  </button>
+                )}
               </div>
             </form>
           </div>

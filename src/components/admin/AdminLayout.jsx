@@ -47,15 +47,15 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const isFinance = user?.role === "finance";
 
   const allMenuItems = [
-    { id: "dashboard", label: "Operations Overview", subtitle: "Monitor clients, active builds, GH₵ revenue, and open support", icon: Icons.LayoutDashboard, roles: ["admin", "super_admin", "project_manager", "finance"] },
-    { id: "messages", label: "Email Inbox", subtitle: "Read inbound client inquiries and send replies", icon: Icons.MessageSquare, roles: ["admin", "super_admin", "project_manager", "finance"] },
-    { id: "notifications", label: "Announcements", subtitle: "Broadcast important notices to clients and staff", icon: Icons.Bell, roles: ["admin", "super_admin"] },
-    { id: "clients", label: "Client Directory", subtitle: "Manage registered user accounts, roles, and access", icon: Icons.Users, roles: ["admin", "super_admin", "project_manager", "finance"] },
-    { id: "projects", label: "Project Pipeline", subtitle: "Update project status, assign work, and upload deliverables", icon: Icons.Briefcase, roles: ["admin", "super_admin", "project_manager"] },
-    { id: "subscriptions", label: "Subscriptions & Plans", subtitle: "Approve pending packages and manage active client plans", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
-    { id: "billing", label: "Invoices & Payments", subtitle: "Create invoices, verify MoMo/Card payments, and export PDFs", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
-    { id: "support", label: "Support Queue", subtitle: "Respond to client tickets and resolve help requests", icon: Icons.LifeBuoy, roles: ["admin", "super_admin", "project_manager"] },
-    { id: "settings", label: "Platform Settings", subtitle: "Manage package pricing, audit trail, and system settings", icon: Icons.Settings, roles: ["admin", "super_admin"] },
+    { id: "dashboard", label: "Operations Overview", subtitle: "Step-by-step daily checklist, GH₵ revenue, and platform health", icon: Icons.LayoutDashboard, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "clients", label: "Client Directory", subtitle: "Step 1: View registered clients, user roles, and billing access", icon: Icons.Users, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "subscriptions", label: "Subscriptions & Plans", subtitle: "Step 2: Approve pending packages and manage active client plans", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
+    { id: "billing", label: "Invoices & Payments", subtitle: "Step 3: Issue invoices, confirm MoMo/Card payments, and export PDFs", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
+    { id: "projects", label: "Project Pipeline", subtitle: "Step 4: Update build progress and attach client deliverables", icon: Icons.Briefcase, roles: ["admin", "super_admin", "project_manager"] },
+    { id: "support", label: "Support Queue", subtitle: "Step 5: Reply to client tickets and resolve help requests", icon: Icons.LifeBuoy, roles: ["admin", "super_admin", "project_manager"] },
+    { id: "messages", label: "Email Inbox", subtitle: "Read website inquiries and send replies", icon: Icons.MessageSquare, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "notifications", label: "Announcements", subtitle: "Broadcast notices to clients and staff", icon: Icons.Bell, roles: ["admin", "super_admin"] },
+    { id: "settings", label: "Platform Settings", subtitle: "Manage package pricing, audit log, and system settings", icon: Icons.Settings, roles: ["admin", "super_admin"] },
   ];
 
   const menuItems = allMenuItems.filter(
@@ -153,19 +153,28 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
         </div>
 
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-          {menuItems.map((item) => (
+          {menuItems.map((item, idx) => (
             <button
               key={item.id}
               onClick={() => {
                 setActiveTab(item.id);
                 setIsMobileSidebarOpen(false);
               }}
-              className={`w-full flex items-center gap-4 p-3 rounded-lg transition-all duration-300 ${
+              className={`w-full flex items-center gap-3 p-3 rounded-lg transition-all duration-300 ${
                 activeTab === item.id
                   ? "bg-akatech-gold text-black shadow-lg shadow-akatech-gold/20"
                   : "text-gray-500 hover:bg-gray-50 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white"
               }`}
             >
+              <span
+                className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                  activeTab === item.id
+                    ? "bg-black/15 text-black"
+                    : "bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400"
+                }`}
+              >
+                {idx + 1}
+              </span>
               <item.icon
                 className={`w-5 h-5 flex-shrink-0 ${
                   activeTab === item.id ? "text-black" : ""

@@ -254,19 +254,28 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
         </div>
 
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          {menuItems.map((item) => (
+          {menuItems.map((item, idx) => (
             <button
               key={item.id}
               onClick={() => {
                 setActiveTab(item.id);
                 setIsMobileSidebarOpen(false);
               }}
-              className={`w-full flex items-center gap-4 p-3 min-h-[48px] rounded-lg transition-all duration-300 ${
+              className={`w-full flex items-center gap-3.5 p-3 min-h-[48px] rounded-lg transition-all duration-300 ${
                 activeTab === item.id
                   ? "bg-akatech-gold text-black shadow-lg shadow-akatech-gold/20"
                   : "text-gray-500 hover:bg-gray-50 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white"
               }`}
             >
+              <span
+                className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                  activeTab === item.id
+                    ? "bg-black/15 text-black"
+                    : "bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400"
+                }`}
+              >
+                {idx + 1}
+              </span>
               <item.icon
                 className={`w-5 h-5 flex-shrink-0 ${
                   activeTab === item.id ? "text-black" : ""
