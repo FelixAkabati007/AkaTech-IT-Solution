@@ -46,12 +46,12 @@ export const Hero = () => {
               Est. 2023 | Ghana
             </span>
           </div>
-          <h1 className="text-4xl sm:text-5xl md:text-5xl lg:text-7xl font-serif font-bold leading-[1.1] mb-6 text-white transition-colors duration-300">
+          <h1 className="text-4xl sm:text-5xl md:text-5xl lg:text-7xl font-serif font-bold leading-[1.1] mb-6 text-gray-900 dark:text-white transition-colors duration-300">
             Digital <br />
             <span className="gold-text-clip">Excellence</span>
           </h1>
-          <p className="text-gray-200 text-base sm:text-lg mb-6 max-w-lg font-light leading-relaxed border-l-2 border-akatech-gold/60 pl-6 transition-colors duration-300">
-            <strong className="font-bold text-white">
+          <p className="text-gray-600 dark:text-gray-300 text-base sm:text-lg mb-6 max-w-lg font-light leading-relaxed border-l-2 border-akatech-gold/30 pl-6 transition-colors duration-300">
+            <strong className="font-bold text-gray-900 dark:text-white">
               AkaTech IT Solutions
             </strong>{" "}
             engineers custom web platforms, enterprise software, e-commerce stores,
@@ -59,16 +59,16 @@ export const Hero = () => {
             online merchants, and individual professionals.
           </p>
           <div className="flex flex-wrap gap-2 mb-8 max-w-lg">
-            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-black/40 backdrop-blur-xs text-akatech-goldLight border border-akatech-gold/40 rounded-full">
+            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-akatech-gold/10 text-akatech-gold border border-akatech-gold/30 rounded-full">
               Ghanaian Companies
             </span>
-            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-black/40 backdrop-blur-xs text-akatech-goldLight border border-akatech-gold/40 rounded-full">
+            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-akatech-gold/10 text-akatech-gold border border-akatech-gold/30 rounded-full">
               Business Owners
             </span>
-            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-black/40 backdrop-blur-xs text-akatech-goldLight border border-akatech-gold/40 rounded-full">
+            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-akatech-gold/10 text-akatech-gold border border-akatech-gold/30 rounded-full">
               Online Businesses
             </span>
-            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-black/40 backdrop-blur-xs text-akatech-goldLight border border-akatech-gold/40 rounded-full">
+            <span className="px-3 py-1 text-[11px] font-semibold tracking-wider uppercase bg-akatech-gold/10 text-akatech-gold border border-akatech-gold/30 rounded-full">
               Individual Portfolios
             </span>
           </div>
@@ -86,7 +86,6 @@ export const Hero = () => {
             <Button
               variant="outline"
               size="lg"
-              className="!text-akatech-goldLight !border-akatech-gold/60 hover:!bg-akatech-gold/20"
               onClick={() => {
                 const el = document.getElementById("contact");
                 if (el) el.scrollIntoView({ behavior: "smooth" });
@@ -101,7 +100,7 @@ export const Hero = () => {
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, delay: 0.2 }}
-          className="relative flex flex-col justify-center min-h-[540px] md:h-[650px] items-center transition-transform duration-300 mt-6 md:mt-0"
+          className="relative flex justify-center h-[500px] md:h-[650px] items-center scale-[0.85] sm:scale-100 transition-transform duration-300 mt-8 md:mt-0"
         >
           <motion.div
             animate={{ y: [0, -10, 0] }}
@@ -111,15 +110,15 @@ export const Hero = () => {
               ease: "easeInOut",
             }}
             whileHover={{ scale: 1.05, y: -5 }}
-            className="hidden md:flex absolute top-10 md:-left-10 lg:-left-6 xl:-left-10 z-30 p-4 rounded-2xl shadow-2xl items-center gap-4 border border-gray-200/60 dark:border-white/15 bg-white/95 dark:bg-neutral-900/95 group transition-all duration-300"
+            className="flex absolute top-10 left-0 sm:-left-2 md:-left-10 lg:-left-6 xl:-left-10 z-30 p-2.5 sm:p-4 rounded-2xl shadow-2xl items-center gap-3 sm:gap-4 border border-gray-200/60 dark:border-white/15 bg-white/95 dark:bg-neutral-900/90 group transition-all duration-300"
           >
-            <div className="w-12 h-12 flex items-center justify-center relative rounded-xl bg-blue-500/10 border border-blue-500/20">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center relative rounded-xl bg-blue-500/10 border border-blue-500/20">
               <Icons.Code
                 size={24}
                 className="text-blue-500 transform group-hover:rotate-12 transition-transform duration-500"
               />
             </div>
-            <div>
+            <div className="hidden sm:block">
               <div className="text-sm font-bold text-gray-900 dark:text-white tracking-wide">
                 Clean Code
               </div>
@@ -139,7 +138,7 @@ export const Hero = () => {
               delay: 1,
             }}
             whileHover={{ scale: 1.05 }}
-            className="hidden md:flex absolute top-[46%] -translate-y-1/2 md:-right-3 lg:right-0 xl:-right-4 z-30 p-4 rounded-2xl shadow-[0_12px_40px_-8px_rgba(197,160,89,0.38)] items-center gap-4 border border-akatech-gold/40 bg-white/95 dark:bg-[#0a0a0a]/95 backdrop-blur-sm group"
+            className="flex absolute top-[46%] -translate-y-1/2 right-0 md:-right-3 lg:right-0 xl:-right-4 z-30 p-2.5 sm:p-4 rounded-2xl shadow-[0_12px_40px_-8px_rgba(197,160,89,0.38)] items-center gap-3 sm:gap-4 border border-akatech-gold/40 bg-white/95 dark:bg-[#0a0a0a]/95 backdrop-blur-sm group"
           >
             <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-akatech-gold/40 bg-white p-1 relative overflow-hidden group-hover:border-akatech-gold transition-colors duration-500 shadow-sm shrink-0">
               <picture className="w-full h-full block">
@@ -173,10 +172,10 @@ export const Hero = () => {
               delay: 0.5,
             }}
             whileHover={{ scale: 1.05 }}
-            className="hidden md:flex absolute bottom-20 md:-left-10 lg:-left-6 xl:-left-10 z-30 p-4 rounded-2xl shadow-2xl items-center gap-4 border border-gray-200/60 dark:border-white/20 bg-white/95 dark:bg-neutral-900/95 group overflow-hidden"
+            className="flex absolute bottom-20 left-0 sm:-left-2 md:-left-10 lg:-left-6 xl:-left-10 z-30 p-2.5 sm:p-4 rounded-2xl shadow-2xl items-center gap-3 sm:gap-4 border border-gray-200/60 dark:border-white/20 bg-white/95 dark:bg-neutral-900/90 group overflow-hidden"
           >
             <div className="absolute inset-0 bg-gradient-to-tr from-purple-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-            <div className="w-12 h-12 flex items-center justify-center relative z-10">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center relative z-10">
               <picture className="w-full h-full flex items-center justify-center">
                 <source srcSet="/ui-ux-3d.webp" type="image/webp" />
                 <img
@@ -189,7 +188,7 @@ export const Hero = () => {
                 />
               </picture>
             </div>
-            <div className="relative z-10">
+            <div className="hidden sm:block relative z-10">
               <div className="text-sm font-bold text-gray-900 dark:text-white tracking-wide">
                 UI Design
               </div>
@@ -248,66 +247,6 @@ export const Hero = () => {
                 </div>
 
                 <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-28 h-1 bg-slate-400/50 rounded-full z-50 pointer-events-none"></div>
-              </div>
-            </div>
-          </div>
-
-          {/* Mobile-only clean feature strip below iPhone so nothing covers the screen */}
-          <div
-            data-testid="hero-mobile-badges"
-            className="flex flex-wrap justify-center gap-2.5 w-full max-w-[340px] mt-5 md:hidden"
-          >
-            <div className="bg-white/95 dark:bg-neutral-900/95 border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
-              <div className="w-7 h-7 rounded-lg bg-blue-500/15 flex items-center justify-center shrink-0">
-                <Icons.Code size={15} className="text-blue-500" />
-              </div>
-              <div>
-                <div className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
-                  Clean Code
-                </div>
-                <div className="text-[9px] text-gray-500 whitespace-nowrap">
-                  React &amp; Next.js
-                </div>
-              </div>
-            </div>
-            <div className="bg-white/95 dark:bg-neutral-900/95 border border-akatech-gold/40 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
-              <div className="w-7 h-7 rounded-full bg-white p-0.5 border border-akatech-gold/40 shrink-0 overflow-hidden">
-                <img
-                  src="/analytics-3d.jpg"
-                  alt=""
-                  width="28"
-                  height="28"
-                  decoding="async"
-                  className="w-full h-full object-contain rounded-full"
-                />
-              </div>
-              <div>
-                <div className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
-                  Analytics
-                </div>
-                <div className="text-[9px] text-gray-500 whitespace-nowrap">
-                  Real-time Data
-                </div>
-              </div>
-            </div>
-            <div className="bg-white/95 dark:bg-neutral-900/95 border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
-              <div className="w-7 h-7 shrink-0">
-                <img
-                  src="/ui-ux-3d.png"
-                  alt=""
-                  width="28"
-                  height="28"
-                  decoding="async"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-              <div>
-                <div className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
-                  UI Design
-                </div>
-                <div className="text-[9px] text-gray-500 whitespace-nowrap">
-                  Pixel Perfect
-                </div>
               </div>
             </div>
           </div>

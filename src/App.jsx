@@ -547,8 +547,8 @@ export default function App() {
                         className="w-full h-full object-cover object-center opacity-70 filter brightness-[0.70] contrast-[1.05]"
                       />
                     </picture>
-                    {/* Dark gradient overlay for crisp text contrast and legibility */}
-                    <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/55 to-black/40 dark:from-black/80 dark:via-black/65 dark:to-black/55"></div>
+                    {/* Dark overlay for contrast and legibility */}
+                    <div className="absolute inset-0 bg-black/45 dark:bg-black/65"></div>
                   </div>
                 )}
                 <picture
@@ -589,7 +589,6 @@ export default function App() {
                     mode={mode}
                     cycleTheme={cycleTheme}
                     onViewChange={handleNavigate}
-                    isDarkHero={view === "landing"}
                   />
                 )}
                 {view === "dashboard" && isLoadingUser && (

@@ -195,7 +195,7 @@ export const SyncStatusProvider = ({ children }) => {
   return (
     <SyncStatusContext.Provider value={{ status, lastSync, socket }}>
       {children}
-      <div className="hidden md:block fixed bottom-5 right-24 z-40 pointer-events-none">
+      <div className="fixed bottom-4 right-24 sm:bottom-5 sm:right-28 z-40 pointer-events-none">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}

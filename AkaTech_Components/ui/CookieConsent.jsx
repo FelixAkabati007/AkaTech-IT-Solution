@@ -52,11 +52,11 @@ export const CookieConsent = () => {
           initial={{ y: 100, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 100, opacity: 0 }}
-          className="fixed bottom-4 left-4 right-4 sm:right-auto sm:max-w-lg z-[80]"
+          className="fixed bottom-0 left-0 right-0 z-[80] p-4 md:p-6"
         >
-          <div className="bg-white/95 dark:bg-gray-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden">
+          <div className="max-w-5xl mx-auto bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden">
             {!showCustomize ? (
-              <div className="p-5 flex flex-col gap-4">
+              <div className="p-6 md:p-8 flex flex-col md:flex-row gap-6 items-center justify-between">
                 <div className="flex-1">
                   <div className="flex items-center gap-3 mb-3">
                     <div className="p-2 bg-akatech-gold/10 rounded-lg">
