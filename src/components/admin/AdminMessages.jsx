@@ -283,9 +283,12 @@ export const AdminMessages = () => {
     }
   };
 
+  const [sendFeedback, setSendFeedback] = useState(null);
+
   const handleSendEmail = async (e) => {
     e.preventDefault();
     setSending(true);
+    setSendFeedback(null);
     try {
       const res = await fetch(`${API_URL}/send-email`, {
         method: "POST",
@@ -296,12 +299,25 @@ export const AdminMessages = () => {
         body: JSON.stringify(composeData),
       });
       if (!res.ok) throw new Error("Failed to send");
+      const data = await res.json().catch(() => ({}));
+      if (data?.record) {
+        setMessages((prev) => [data.record, ...prev]);
+      } else {
+        await fetchMessages();
+      }
 
       setIsComposeOpen(false);
       setComposeData({ to: "", subject: "", message: "" });
-      alert("Message sent successfully!");
+      setSendFeedback({
+        type: "success",
+        text: "Message sent and saved to Neon Sent history.",
+      });
+      setTimeout(() => setSendFeedback(null), 4000);
     } catch (err) {
-      alert("Failed to send message. Please try again.");
+      setSendFeedback({
+        type: "error",
+        text: "Failed to send message. Please try again.",
+      });
       console.error(err);
     } finally {
       setSending(false);
@@ -337,6 +353,18 @@ export const AdminMessages = () => {
 
   return (
     <div className="h-[calc(100vh-6rem)] flex flex-col md:flex-row gap-6 p-6 relative">
+      {sendFeedback && (
+        <div
+          role="status"
+          className={`absolute top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-3 rounded-lg flex items-center gap-3 shadow-lg border ${
+            sendFeedback.type === "error"
+              ? "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400"
+              : "bg-green-500/10 border-green-500/20 text-green-700 dark:text-green-400"
+          } backdrop-blur-md`}
+        >
+          <p className="text-sm font-medium">{sendFeedback.text}</p>
+        </div>
+      )}
       {error && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 p-4 rounded-lg flex items-center gap-3 backdrop-blur-md shadow-lg">
           <Icons.AlertCircle className="w-5 h-5 flex-shrink-0" />

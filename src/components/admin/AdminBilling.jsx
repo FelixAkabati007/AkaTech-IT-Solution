@@ -14,12 +14,14 @@ export const AdminBilling = () => {
   const [editingId, setEditingId] = useState(null);
   const [newInvoice, setNewInvoice] = useState({
     projectId: "",
+    userId: "",
     amount: "",
     dueDate: "",
     status: "Sent",
     description: "", // Added description
   });
   const [projects, setProjects] = useState([]);
+  const [clients, setClients] = useState([]);
 
   // Search, Filter, Pagination
   const [searchQuery, setSearchQuery] = useState("");
@@ -58,6 +60,9 @@ export const AdminBilling = () => {
           uuid: inv.id, // Real ID for API calls
           id: inv.referenceNumber || inv.id, // Display ID
           projectId: inv.projectId,
+          userId: inv.userId,
+          userName: inv.userName || null,
+          userEmail: inv.userEmail || null,
           amount: parseFloat(inv.amount || 0),
           status: inv.status.charAt(0).toUpperCase() + inv.status.slice(1),
           date: new Date(inv.createdAt).toLocaleDateString(),
@@ -85,22 +90,28 @@ export const AdminBilling = () => {
   useEffect(() => {
     fetchInvoices();
     fetchAuditLogs(); // Fetch initial logs
-    const fetchProjectsList = async () => {
+    const fetchProjectsAndClients = async () => {
       try {
-        const res = await fetch("/api/admin/projects", {
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
+        const [projRes, clientsRes] = await Promise.all([
+          fetch("/api/admin/projects", { credentials: "include" }),
+          fetch("/api/admin/clients", { credentials: "include" }).catch(() => null),
+        ]);
+        if (projRes.ok) {
+          const data = await projRes.json();
           setProjects(Array.isArray(data) ? data : []);
-          return;
+        } else {
+          setProjects([]);
+        }
+        if (clientsRes && clientsRes.ok) {
+          const clientData = await clientsRes.json();
+          setClients(Array.isArray(clientData) ? clientData : []);
         }
       } catch (e) {
-        console.error("Failed to fetch admin projects:", e);
+        console.error("Failed to fetch admin projects/clients:", e);
+        setProjects([]);
       }
-      setProjects([]);
     };
-    fetchProjectsList();
+    fetchProjectsAndClients();
 
     if (socket) {
       const handleNewRequest = (newInv) => {
@@ -134,6 +145,7 @@ export const AdminBilling = () => {
   const resetForm = () => {
     setNewInvoice({
       projectId: "",
+      userId: "",
       amount: "",
       dueDate: "",
       status: "Sent",
@@ -152,11 +164,13 @@ export const AdminBilling = () => {
     const method = isEditMode ? "PATCH" : "POST";
 
     // Check if projectId is a valid project ID
-    const isExistingProject = projects.some(
+    const matchedProject = projects.find(
       (p) => p.id === newInvoice.projectId
     );
+    const isExistingProject = Boolean(matchedProject);
     let finalProjectId = newInvoice.projectId;
     let finalDescription = newInvoice.description;
+    let finalUserId = newInvoice.userId || matchedProject?.userId || null;
 
     if (newInvoice.projectId && !isExistingProject) {
       // It's a Project Type string
@@ -168,6 +182,7 @@ export const AdminBilling = () => {
 
     const payload = {
       ...newInvoice,
+      userId: finalUserId || undefined,
       projectId: finalProjectId,
       description: finalDescription,
     };
@@ -248,6 +263,7 @@ export const AdminBilling = () => {
   const handleEditClick = (invoice) => {
     setNewInvoice({
       projectId: invoice.projectId || "",
+      userId: invoice.userId || "",
       amount: invoice.amount ?? "",
       dueDate: invoice.rawDueDate || "",
       status: invoice.status || "Sent",
@@ -267,12 +283,15 @@ export const AdminBilling = () => {
       doc.text("INVOICE", 10, 40);
       doc.setFontSize(12);
       doc.text(`Invoice ID: ${invoice.id}`, 10, 50);
-      doc.text(`Date: ${invoice.date}`, 10, 60);
-      doc.text(`Due Date: ${invoice.dueDate}`, 10, 70);
+      if (invoice.userName || invoice.userEmail) {
+        doc.text(`Client: ${invoice.userName || invoice.userEmail}`, 10, 60);
+      }
+      doc.text(`Date: ${invoice.date}`, 10, 70);
+      doc.text(`Due Date: ${invoice.dueDate}`, 10, 80);
       const project = getProjectTitle(invoice);
-      doc.text(`Project: ${project}`, 10, 80);
-      doc.text(`Amount: GH₵ ${invoice.amount.toFixed(2)}`, 10, 100);
-      doc.text(`Status: ${invoice.status}`, 10, 110);
+      doc.text(`Project: ${project}`, 10, 90);
+      doc.text(`Amount: GH₵ ${invoice.amount.toFixed(2)}`, 10, 105);
+      doc.text(`Status: ${invoice.status}`, 10, 115);
       doc.save(`Invoice-${invoice.id}.pdf`);
     } catch (error) {
       console.error("Error generating PDF:", error);
@@ -284,22 +303,24 @@ export const AdminBilling = () => {
     if (!invoice) return "Unknown Project";
     if (invoice.projectId) {
       const project = projects.find((p) => p.id === invoice.projectId);
-      if (project) return project.title;
+      if (project) return project.name || project.title || "Untitled Project";
     }
     if (invoice.description) {
       const match = invoice.description.match(/^\[Project Type: (.*?)\]/);
       if (match && match[1]) return match[1];
     }
-    return invoice.projectId || "Unknown Project";
+    return invoice.projectId || "General Invoice";
   };
 
   // --- Pagination & Filtering Logic ---
   const filteredInvoices = useMemo(() => {
     return invoices.filter((invoice) => {
       const projectTitle = getProjectTitle(invoice).toLowerCase();
+      const clientText = `${invoice.userName || ""} ${invoice.userEmail || ""}`.toLowerCase();
       const matchesSearch =
         invoice.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
         projectTitle.includes(searchQuery.toLowerCase()) ||
+        clientText.includes(searchQuery.toLowerCase()) ||
         (invoice.description &&
           invoice.description
             .toLowerCase()
@@ -442,25 +463,28 @@ export const AdminBilling = () => {
           <table className="w-full text-left text-sm">
             <thead className="bg-gray-50 dark:bg-white/5 border-b border-gray-200 dark:border-white/10">
               <tr>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
                   Invoice ID
                 </th>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                  Client
+                </th>
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
                   Project
                 </th>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
                   Date
                 </th>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
                   Amount
                 </th>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
                   Paid
                 </th>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider">
                   Status
                 </th>
-                <th className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider text-right">
+                <th scope="col" className="px-6 py-4 font-bold text-gray-900 dark:text-white uppercase text-xs tracking-wider text-right">
                   Actions
                 </th>
               </tr>
@@ -473,6 +497,14 @@ export const AdminBilling = () => {
                 >
                   <td className="px-6 py-4 font-mono text-gray-600 dark:text-gray-300">
                     {invoice.id}
+                  </td>
+                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300">
+                    <div className="font-medium text-gray-900 dark:text-white">
+                      {invoice.userName || "Unassigned"}
+                    </div>
+                    {invoice.userEmail && (
+                      <div className="text-xs text-gray-500">{invoice.userEmail}</div>
+                    )}
                   </td>
                   <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">
                     {getProjectTitle(invoice)}
@@ -581,6 +613,9 @@ export const AdminBilling = () => {
 
       {isModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-billing-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
           onClick={() => setIsModalOpen(false)}
         >
@@ -588,7 +623,10 @@ export const AdminBilling = () => {
             className="bg-white dark:bg-akatech-card w-full max-w-lg rounded-lg shadow-xl p-6 border border-gray-200 dark:border-white/10"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
+            <h3
+              id="admin-billing-modal-title"
+              className="text-xl font-bold text-gray-900 dark:text-white mb-6"
+            >
               {isEditMode ? "Edit Invoice" : "Create New Invoice"}
             </h3>
             <form
@@ -596,6 +634,31 @@ export const AdminBilling = () => {
               className="space-y-4 overflow-y-scroll no-scrollbar max-h-[60vh]"
               aria-label="create-invoice-form"
             >
+              {clients.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="invoiceClient"
+                    className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                  >
+                    Client
+                  </label>
+                  <select
+                    id="invoiceClient"
+                    className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none cursor-pointer"
+                    value={newInvoice.userId || ""}
+                    onChange={(e) =>
+                      setNewInvoice({ ...newInvoice, userId: e.target.value })
+                    }
+                  >
+                    <option value="">Auto / Select Client</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label
                   htmlFor="invoiceProject"
@@ -605,13 +668,18 @@ export const AdminBilling = () => {
                 </label>
                 <select
                   id="invoiceProject"
-                  required={!newInvoice.projectId} // If projectId is null (Project Type Request), allow it to stay null if we don't want to force assignment yet? Actually, admins should probably assign it to a real project or keep it as is. But for now let's keep it required if we want standard behavior.
-                  // However, if it came in as a request with projectId=null, we might want to let admin assign it.
+                  required={!newInvoice.projectId}
                   className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none cursor-pointer"
                   value={newInvoice.projectId || ""}
                   onChange={(e) => {
                     const selectedValue = e.target.value;
                     let newAmount = newInvoice.amount;
+                    let nextUserId = newInvoice.userId;
+
+                    const linkedProj = projects.find((p) => p.id === selectedValue);
+                    if (linkedProj?.userId) {
+                      nextUserId = linkedProj.userId;
+                    }
 
                     // Check if selectedValue matches a project type price
                     for (const cat of PROJECT_TYPES) {
@@ -627,6 +695,7 @@ export const AdminBilling = () => {
                     setNewInvoice({
                       ...newInvoice,
                       projectId: selectedValue,
+                      userId: nextUserId,
                       amount: newAmount,
                     });
                   }}
@@ -636,7 +705,7 @@ export const AdminBilling = () => {
                     <optgroup label="Active Projects">
                       {projects.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.title}
+                          {p.name || p.title || "Untitled Project"}
                         </option>
                       ))}
                     </optgroup>

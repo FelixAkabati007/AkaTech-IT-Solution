@@ -19,32 +19,67 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
   const hasCheckedInitialInvoices = useRef(false);
   const { socket } = useSyncStatus();
 
-  // Notification State
+  // Notification & Billing Badge State
   const [notifications, setNotifications] = useState([]);
   const [isLoadingNotifications, setIsLoadingNotifications] = useState(true);
   const [notificationError, setNotificationError] = useState(null);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [unpaidInvoicesCount, setUnpaidInvoicesCount] = useState(0);
+
+  const fetchNotifications = async () => {
+    try {
+      const res = await fetch("/api/notifications", {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to fetch");
+      const data = await res.json();
+      setNotifications(Array.isArray(data) ? data : []);
+      setNotificationError(null);
+    } catch (err) {
+      console.error("Notification fetch error:", err);
+      setNotificationError("Failed to load notifications");
+    } finally {
+      setIsLoadingNotifications(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchNotifications = async () => {
-      try {
-        const res = await fetch("/api/notifications", {
-          credentials: "include",
-        });
-
-        if (!res.ok) throw new Error("Failed to fetch");
-
-        const data = await res.json();
-        setNotifications(data);
-      } catch (err) {
-        console.error("Notification fetch error:", err);
-        setNotificationError("Failed to load notifications");
-      } finally {
-        setIsLoadingNotifications(false);
-      }
-    };
-
     fetchNotifications();
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchNotifications();
+      }
+    }, 30000);
+    return () => clearInterval(interval);
   }, []);
+
+  const handleMarkNotificationRead = async (id) => {
+    try {
+      await fetch(`/api/notifications/${id}/read`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+    } catch (err) {
+      console.error("Failed to mark notification read:", err);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await fetch("/api/notifications/read-all", {
+        method: "PATCH",
+        credentials: "include",
+      });
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch (err) {
+      console.error("Failed to mark all notifications read:", err);
+    }
+  };
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   useEffect(() => {
     if (!socket) return;
@@ -73,7 +108,7 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
     };
   }, [socket, user]);
 
-  // Check for unpaid invoices once on initial portal load
+  // Check for unpaid invoices badge on portal load without hijacking Dashboard tab
   useEffect(() => {
     if (!user || hasCheckedInitialInvoices.current) return;
     hasCheckedInitialInvoices.current = true;
@@ -84,14 +119,11 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
         });
         if (res.ok) {
           const invoices = await res.json();
-          const unpaid = invoices.find((inv) => {
+          const unpaidCount = (Array.isArray(invoices) ? invoices : []).filter((inv) => {
             const st = (inv.status || "").toLowerCase();
             return st === "sent" || st === "overdue" || st === "unpaid";
-          });
-
-          if (unpaid) {
-            setActiveTab("billing");
-          }
+          }).length;
+          setUnpaidInvoicesCount(unpaidCount);
         }
       } catch (error) {
         console.error("Error checking invoices:", error);
@@ -103,7 +135,7 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
   const menuItems = [
     { id: "dashboard", label: "Dashboard", icon: Icons.LayoutDashboard },
     { id: "projects", label: "Projects", icon: Icons.Briefcase },
-    { id: "billing", label: "Billing", icon: Icons.CreditCard },
+    { id: "billing", label: "Billing", icon: Icons.CreditCard, badge: unpaidInvoicesCount },
     { id: "support", label: "Support", icon: Icons.LifeBuoy },
     { id: "profile", label: "Profile", icon: Icons.User },
   ];
@@ -214,12 +246,17 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
                     initial={{ opacity: 0, width: 0 }}
                     animate={{ opacity: 1, width: "auto" }}
                     exit={{ opacity: 0, width: 0 }}
-                    className="font-medium text-sm whitespace-nowrap overflow-hidden"
+                    className="font-medium text-sm whitespace-nowrap overflow-hidden flex-1 text-left"
                   >
                     {item.label}
                   </motion.span>
                 )}
               </AnimatePresence>
+              {item.badge > 0 && (
+                <span className="ml-auto px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white">
+                  {item.badge}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -277,8 +314,104 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
             </h2>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <ConnectionStatus />
+
+            {/* Notifications Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsNotifOpen((prev) => !prev)}
+                aria-expanded={isNotifOpen}
+                aria-haspopup="true"
+                aria-label="Notifications"
+                className="relative p-2.5 min-h-[44px] min-w-[44px] rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 text-gray-600 dark:text-gray-300 hover:text-akatech-gold transition-colors flex items-center justify-center"
+              >
+                <Icons.Bell className="w-5 h-5" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-akatech-gold text-black text-[10px] font-bold flex items-center justify-center">
+                    {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              <AnimatePresence>
+                {isNotifOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setIsNotifOpen(false)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 top-full mt-2 w-80 max-w-[90vw] bg-white dark:bg-akatech-card rounded-xl shadow-2xl border border-gray-200 dark:border-white/10 overflow-hidden z-50"
+                    >
+                      <div className="p-3.5 border-b border-gray-200 dark:border-white/5 flex items-center justify-between bg-gray-50 dark:bg-white/5">
+                        <span className="text-xs font-bold uppercase tracking-wider text-gray-900 dark:text-white">
+                          Notifications ({unreadNotificationsCount} unread)
+                        </span>
+                        {unreadNotificationsCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleMarkAllNotificationsRead}
+                            className="text-xs text-akatech-gold hover:underline font-medium"
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 dark:divide-white/5">
+                        {isLoadingNotifications ? (
+                          <div className="p-6 text-center text-xs text-gray-500">
+                            Loading notifications...
+                          </div>
+                        ) : notificationError ? (
+                          <div className="p-6 text-center text-xs text-red-500">
+                            {notificationError}
+                          </div>
+                        ) : notifications.length === 0 ? (
+                          <div className="p-6 text-center text-xs text-gray-500">
+                            No notifications yet.
+                          </div>
+                        ) : (
+                          notifications.slice(0, 15).map((notif) => (
+                            <button
+                              key={notif.id}
+                              type="button"
+                              onClick={() => handleMarkNotificationRead(notif.id)}
+                              className={`w-full text-left p-3.5 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors ${
+                                !notif.read ? "bg-akatech-gold/5" : ""
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs font-bold text-gray-900 dark:text-white">
+                                  {notif.title}
+                                </p>
+                                {!notif.read && (
+                                  <span className="w-2 h-2 rounded-full bg-akatech-gold shrink-0 mt-1" />
+                                )}
+                              </div>
+                              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">
+                                {notif.message}
+                              </p>
+                              <p className="text-[10px] text-gray-400 mt-1">
+                                {notif.createdAt
+                                  ? new Date(notif.createdAt).toLocaleString()
+                                  : ""}
+                              </p>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+
             <div className="relative">
               <button
                 onClick={() => setIsProfileOpen(!isProfileOpen)}
@@ -291,11 +424,19 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
                   </p>
                   <p className="text-xs text-gray-500">Client</p>
                 </div>
-                <div className="w-10 h-10 bg-akatech-gold rounded-full flex items-center justify-center text-black font-bold ring-2 ring-white/10 shadow-lg group-hover:shadow-akatech-gold/20 transition-all">
-                  {user?.avatar ||
+                <div className="w-10 h-10 bg-akatech-gold rounded-full flex items-center justify-center text-black font-bold ring-2 ring-white/10 shadow-lg group-hover:shadow-akatech-gold/20 transition-all overflow-hidden">
+                  {user?.avatarUrl ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user?.name || "Client Avatar"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    user?.avatar ||
                     (user?.name
                       ? user.name.substring(0, 2).toUpperCase()
-                      : "CL")}
+                      : "CL")
+                  )}
                 </div>
                 <Icons.ChevronRight
                   className={`w-4 h-4 text-gray-400 transition-transform duration-300 ${

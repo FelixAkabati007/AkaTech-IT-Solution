@@ -35,6 +35,7 @@ export const ClientBilling = ({ user }) => {
   const [paymentReference, setPaymentReference] = useState("");
   const [socketStatus, setSocketStatus] = useState("disconnected");
   const [projectOptions, setProjectOptions] = useState(PROJECT_TYPES);
+  const [subscriptions, setSubscriptions] = useState([]);
   const [bankDetails, setBankDetails] = useState({
     bankName: "Standard Chartered",
     accountName: "AkaTech Solutions",
@@ -46,12 +47,15 @@ export const ClientBilling = ({ user }) => {
 
   const fetchData = useCallback(async () => {
     try {
-      const [invRes, projRes, settingsRes] = await Promise.all([
+      const [invRes, projRes, settingsRes, subRes] = await Promise.all([
         fetch("/api/client/invoices", { credentials: "include" }),
         fetch("/api/client/projects", {
           credentials: "include",
         }),
         fetch("/api/settings", { credentials: "include" }),
+        fetch("/api/client/subscriptions", { credentials: "include" }).catch(
+          () => null,
+        ),
       ]);
 
       if (!invRes.ok) {
@@ -69,6 +73,13 @@ export const ClientBilling = ({ user }) => {
         const settingsData = await settingsRes.json();
         if (settingsData && Object.keys(settingsData).length > 0) {
           setBankDetails(settingsData);
+        }
+      }
+
+      if (subRes && subRes.ok) {
+        const subData = await subRes.json().catch(() => []);
+        if (Array.isArray(subData)) {
+          setSubscriptions(subData);
         }
       }
 
@@ -225,10 +236,10 @@ export const ClientBilling = ({ user }) => {
   const getDisplayProject = (invoice) => {
     if (invoice.projectId) {
       const p = projects.find((proj) => proj.id === invoice.projectId);
-      if (p) return p.title;
+      if (p) return p.name || p.title || "Untitled Project";
     }
     const match = invoice.description?.match(/^\[Project Type: (.*?)\]/);
-    return match ? match[1] : invoice.projectId || "Unknown Project";
+    return match ? match[1] : invoice.projectId || "General Invoice";
   };
 
   const handleDownloadInvoice = (invoice) => {
@@ -663,6 +674,51 @@ export const ClientBilling = ({ user }) => {
           </div>
         </div>
       </div>
+
+      {subscriptions.length > 0 && (
+        <div className="bg-white dark:bg-akatech-card p-5 rounded-lg border border-gray-200 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white flex items-center gap-2">
+              <Icons.Activity className="w-4 h-4 text-akatech-gold" />
+              Active & Requested Subscriptions
+            </h3>
+            <span className="text-xs text-gray-500">
+              {subscriptions.length} plan{subscriptions.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {subscriptions.map((sub) => (
+              <div
+                key={sub.id}
+                className="p-3.5 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                    {sub.plan}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {sub.amount ? formatCurrency(parseFloat(sub.amount) || 0) : "Custom"}
+                    {sub.endDate
+                      ? ` • Ends ${new Date(sub.endDate).toLocaleDateString()}`
+                      : ""}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                    String(sub.status || "").toLowerCase() === "active"
+                      ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                      : String(sub.status || "").toLowerCase() === "pending"
+                        ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                        : "bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                  }`}
+                >
+                  {sub.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div

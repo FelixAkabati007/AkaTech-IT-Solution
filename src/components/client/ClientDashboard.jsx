@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Icons } from "@components/ui/Icons";
 
-export const ClientDashboard = ({ user, setActiveTab }) => {
+export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
   const [stats, setStats] = useState({
     activeProjects: 0,
     invoicesDue: 0,
@@ -9,13 +9,14 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
     status: "Online",
   });
   const [projects, setProjects] = useState([]);
+  const [subscriptions, setSubscriptions] = useState([]);
 
   useEffect(() => {
     if (!user?.email) return;
 
     const fetchData = async () => {
       try {
-        const [projRes, tickRes, invRes] = await Promise.all([
+        const [projRes, tickRes, invRes, subRes] = await Promise.all([
           fetch("/api/client/projects", {
             credentials: "include",
           }),
@@ -25,6 +26,9 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
           fetch("/api/client/invoices", {
             credentials: "include",
           }),
+          fetch("/api/client/subscriptions", {
+            credentials: "include",
+          }).catch(() => null),
         ]);
 
         let activeProjectsCount = 0;
@@ -89,6 +93,11 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
             .reduce((sum, inv) => sum + (parseFloat(inv.amount) || 0), 0);
         }
 
+        if (subRes && subRes.ok) {
+          const subData = await subRes.json();
+          setSubscriptions(Array.isArray(subData) ? subData : []);
+        }
+
         setStats({
           activeProjects: activeProjectsCount,
           invoicesDue: invoicesDueAmount,
@@ -108,6 +117,11 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
     }, 30000);
     return () => clearInterval(interval);
   }, [user?.email]);
+
+  const activeSub =
+    subscriptions.find((s) => (s.status || "").toLowerCase() === "active") ||
+    subscriptions[0] ||
+    null;
 
   const statCards = [
     {
@@ -129,15 +143,43 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
       id: "support",
     },
     {
-      label: "System Status",
-      val: stats.status,
+      label: "Subscription Plan",
+      val: activeSub ? activeSub.plan : "No Plan",
+      subtext: activeSub ? activeSub.status : "Request via Billing",
       icon: Icons.Activity,
-      textClass: "text-green-500",
+      textClass:
+        activeSub && (activeSub.status || "").toLowerCase() === "active"
+          ? "text-green-500"
+          : "",
+      id: "billing",
     },
   ];
 
   return (
     <div className="space-y-8">
+      {stats.invoicesDue > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Icons.AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-gray-900 dark:text-white">
+                Outstanding Invoice Balance: GH₵ {stats.invoicesDue.toFixed(2)}
+              </p>
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                Complete payment in Billing to activate or continue your service plan.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab("billing")}
+            className="px-4 py-2 bg-akatech-gold text-black font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-akatech-goldDark hover:text-white transition-colors shrink-0"
+          >
+            Review & Pay
+          </button>
+        </div>
+      )}
+
       {/* Stats Overview */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {statCards.map((stat, i) => {
@@ -148,6 +190,12 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
               key={i}
               onClick={(e) => {
                 if (isClickable && setActiveTab) {
+                  e.preventDefault();
+                  setActiveTab(stat.id);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (isClickable && setActiveTab && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
                   setActiveTab(stat.id);
                 }
@@ -173,6 +221,11 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
               >
                 {stat.val}
               </div>
+              {stat.subtext && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 capitalize mt-1">
+                  Status: {stat.subtext}
+                </p>
+              )}
             </div>
           );
         })}
@@ -233,85 +286,125 @@ export const ClientDashboard = ({ user, setActiveTab }) => {
                 ))}
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-gray-400">
+              <div className="h-full flex flex-col items-center justify-center text-gray-400 py-8">
                 <Icons.Folder className="w-12 h-12 mb-4 opacity-20" />
                 <p>No active projects found.</p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("projects")}
+                  className="mt-3 text-xs font-bold uppercase tracking-wider text-akatech-gold hover:underline"
+                >
+                  Request a Project
+                </button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Quick Actions */}
-        <div className="bg-white dark:bg-akatech-card rounded-xl border border-gray-100 dark:border-white/5 p-6 md:p-8 flex flex-col shadow-lg dark:shadow-none transition-all duration-500 h-full">
-          <h2 className="text-xl font-serif font-bold text-gray-900 dark:text-white mb-6 border-b border-gray-100 dark:border-white/5 pb-4">
-            Quick Actions
-          </h2>
-          <div className="space-y-4 flex-1">
-            <button
-              onClick={() => setActiveTab("billing")}
-              className="w-full group text-left p-4 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
-            >
-              <div className="bg-white dark:bg-akatech-dark p-3 rounded-full shadow-sm group-hover:scale-110 transition-transform duration-300">
-                <Icons.Plus className="w-5 h-5 text-akatech-gold" />
-              </div>
-              <div>
-                <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
-                  Create Invoice
-                </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Request new invoice
-                </span>
-              </div>
-            </button>
+        {/* Quick Actions & Announcements */}
+        <div className="space-y-6 flex flex-col">
+          <div className="bg-white dark:bg-akatech-card rounded-xl border border-gray-100 dark:border-white/5 p-6 md:p-8 flex flex-col shadow-lg dark:shadow-none transition-all duration-500">
+            <h2 className="text-xl font-serif font-bold text-gray-900 dark:text-white mb-6 border-b border-gray-100 dark:border-white/5 pb-4">
+              Quick Actions
+            </h2>
+            <div className="space-y-3">
+              <button
+                onClick={() => setActiveTab("projects")}
+                className="w-full group text-left p-3.5 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
+              >
+                <div className="bg-white dark:bg-akatech-dark p-2.5 rounded-full shadow-sm">
+                  <Icons.Briefcase className="w-5 h-5 text-akatech-gold" />
+                </div>
+                <div>
+                  <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
+                    My Projects
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    Track progress or request new work
+                  </span>
+                </div>
+              </button>
 
-            <button
-              onClick={() => setActiveTab("profile")}
-              className="w-full group text-left p-4 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
-            >
-              <div className="bg-white dark:bg-akatech-dark p-3 rounded-full shadow-sm group-hover:scale-110 transition-transform duration-300">
-                <Icons.Settings className="w-5 h-5 text-akatech-gold" />
-              </div>
-              <div>
-                <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
-                  Update Profile
-                </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Manage account details
-                </span>
-              </div>
-            </button>
+              <button
+                onClick={() => setActiveTab("billing")}
+                className="w-full group text-left p-3.5 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
+              >
+                <div className="bg-white dark:bg-akatech-dark p-2.5 rounded-full shadow-sm">
+                  <Icons.Plus className="w-5 h-5 text-akatech-gold" />
+                </div>
+                <div>
+                  <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
+                    Request Invoice & Billing
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    Pay or request invoices
+                  </span>
+                </div>
+              </button>
 
-            <button
-              onClick={() => setActiveTab("support")}
-              className="w-full group text-left p-4 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
-            >
-              <div className="bg-white dark:bg-akatech-dark p-3 rounded-full shadow-sm group-hover:scale-110 transition-transform duration-300">
-                <Icons.LifeBuoy className="w-5 h-5 text-akatech-gold" />
-              </div>
-              <div>
-                <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
-                  Contact Support
-                </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Get help with your project
-                </span>
-              </div>
-            </button>
+              <button
+                onClick={() => setActiveTab("support")}
+                className="w-full group text-left p-3.5 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
+              >
+                <div className="bg-white dark:bg-akatech-dark p-2.5 rounded-full shadow-sm">
+                  <Icons.LifeBuoy className="w-5 h-5 text-akatech-gold" />
+                </div>
+                <div>
+                  <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
+                    Contact Support
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    Get help with your project
+                  </span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("profile")}
+                className="w-full group text-left p-3.5 bg-gray-50 dark:bg-white/5 rounded-xl border border-transparent hover:border-akatech-gold/30 hover:bg-white dark:hover:bg-white/10 hover:shadow-md transition-all duration-300 flex items-center gap-4"
+              >
+                <div className="bg-white dark:bg-akatech-dark p-2.5 rounded-full shadow-sm">
+                  <Icons.Settings className="w-5 h-5 text-akatech-gold" />
+                </div>
+                <div>
+                  <span className="block text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
+                    Update Profile
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    Manage account details
+                  </span>
+                </div>
+              </button>
+            </div>
           </div>
 
-          <div className="mt-8 pt-8 border-t border-gray-100 dark:border-white/5 transition-colors duration-500">
-            <div className="flex items-center gap-2 justify-center opacity-50">
-              <div className="flex items-center justify-center relative w-8 h-8 grayscale">
-                <img
-                  src="/logo.png"
-                  alt="AkaTech Logo"
-                  className="w-full h-full object-contain"
-                />
+          {/* Recent Notifications Widget */}
+          <div className="bg-white dark:bg-akatech-card rounded-xl border border-gray-100 dark:border-white/5 p-6 shadow-lg dark:shadow-none">
+            <h3 className="text-base font-serif font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+              <Icons.Bell className="w-4 h-4 text-akatech-gold" />
+              Recent Announcements
+            </h3>
+            {notifications.length > 0 ? (
+              <div className="space-y-3">
+                {notifications.slice(0, 3).map((n) => (
+                  <div
+                    key={n.id}
+                    className="p-3 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-100 dark:border-white/5"
+                  >
+                    <p className="text-xs font-bold text-gray-900 dark:text-white">
+                      {n.title}
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5 line-clamp-2">
+                      {n.message}
+                    </p>
+                  </div>
+                ))}
               </div>
-              <p className="text-[10px] text-gray-500 uppercase tracking-widest">
-                AkaTech System v2.4.0
+            ) : (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                No recent notifications.
               </p>
-            </div>
+            )}
           </div>
         </div>
       </div>

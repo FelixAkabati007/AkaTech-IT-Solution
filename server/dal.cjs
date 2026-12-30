@@ -393,11 +393,21 @@ module.exports = {
       .set({ read: true })
       .where(eq(notifications.userId, userId));
 
-    // 2. Mark system-wide notifications
+    // 2. Mark system-wide (and staff-wide if staff) notifications
+    const reader = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.id, userId))
+      .then((res) => res[0]);
+
+    const targets = isStaffRole(reader?.role)
+      ? [eq(notifications.target, "all"), eq(notifications.target, "admin")]
+      : [eq(notifications.target, "all")];
+
     const allNotifs = await db
       .select()
       .from(notifications)
-      .where(eq(notifications.target, "all"));
+      .where(or(...targets));
 
     for (const notif of allNotifs) {
       const readBy = notif.readBy || [];

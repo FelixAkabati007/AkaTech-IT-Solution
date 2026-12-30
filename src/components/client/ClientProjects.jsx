@@ -11,6 +11,13 @@ export const ClientProjects = ({ user }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [requestMessage, setRequestMessage] = useState("");
+  const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
+  const [newProjectData, setNewProjectData] = useState({
+    name: "",
+    plan: "Business & Company Growth",
+    notes: "",
+  });
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
   const fileInputRef = useRef(null);
 
   const fetchProjects = async () => {
@@ -36,6 +43,7 @@ export const ClientProjects = ({ user }) => {
           title: project.name || project.plan || "Untitled Project",
           description: project.notes || "No project details available yet.",
           status: project.status || "pending",
+          plan: project.plan || null,
           currentPhase: isInProgress
             ? "Development"
             : isCompleted
@@ -60,10 +68,14 @@ export const ClientProjects = ({ user }) => {
               date: "-",
             },
           ],
-          files: project.files || [],
+          files: Array.isArray(project.files) ? project.files : [],
         };
       });
       setProjects(normalizedProjects);
+      if (selectedProject) {
+        const refreshed = normalizedProjects.find((p) => p.id === selectedProject.id);
+        if (refreshed) setSelectedProject(refreshed);
+      }
     } catch (err) {
       console.error("Failed to fetch projects", err);
       setProjects([]);
@@ -91,16 +103,81 @@ export const ClientProjects = ({ user }) => {
   );
 
   const handleFileUpload = (e) => {
-    // File upload simulation (Backend implementation pending)
-    const file = e.target.files[0];
-    if (file && selectedProject) {
-      alert("File upload backend integration coming soon!");
+    const file = e.target.files?.[0];
+    if (!file || !selectedProject) return;
+
+    if (file.size > 2 * 1024 * 1024) {
+      addToast("Please choose a file smaller than 2MB.", "error");
+      e.target.value = "";
+      return;
     }
+
+    setIsUploadingFile(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const sizeLabel =
+          file.size < 1024 * 1024
+            ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+            : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+
+        const res = await fetch(`/api/projects/${selectedProject.id}/deliverables`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            name: file.name,
+            dataUrl: reader.result,
+            size: sizeLabel,
+            type: file.type || "file",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Upload failed");
+
+        const updatedFiles = data.files || [];
+        setSelectedProject((prev) => ({ ...prev, files: updatedFiles }));
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === selectedProject.id ? { ...p, files: updatedFiles } : p,
+          ),
+        );
+        addToast("File uploaded and saved to project deliverables!", "success");
+      } catch (err) {
+        addToast(err.message || "Failed to upload file", "error");
+      } finally {
+        setIsUploadingFile(false);
+        e.target.value = "";
+      }
+    };
+    reader.onerror = () => {
+      addToast("Failed to read file", "error");
+      setIsUploadingFile(false);
+      e.target.value = "";
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDownloadDeliverable = (file) => {
+    if (file.url) {
+      window.open(file.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (file.dataUrl) {
+      const a = document.createElement("a");
+      a.href = file.dataUrl;
+      a.download = file.name || "deliverable";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    }
+    addToast("No downloadable resource attached to this entry.", "warning");
   };
 
   const handleRequestUpdate = async (e) => {
     e.preventDefault();
-    if (!requestMessage.trim()) return;
+    if (!requestMessage.trim() || !selectedProject) return;
 
     try {
       const res = await fetch("/api/tickets", {
@@ -119,11 +196,46 @@ export const ClientProjects = ({ user }) => {
       if (res.ok) {
         setIsRequestModalOpen(false);
         setRequestMessage("");
-        alert("Update request sent successfully!");
+        addToast("Update request ticket sent to support!", "success");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        addToast(err.error || "Failed to send update request.", "error");
       }
     } catch (err) {
       console.error(err);
-      alert("Failed to send request.");
+      addToast("Failed to send update request.", "error");
+    }
+  };
+
+  const handleCreateProjectRequest = async (e) => {
+    e.preventDefault();
+    if (!newProjectData.name.trim()) {
+      addToast("Please enter a project title.", "error");
+      return;
+    }
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: newProjectData.name.trim(),
+          email: user.email,
+          company: user.company || "",
+          plan: newProjectData.plan,
+          notes: newProjectData.notes.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to submit project request");
+      }
+      setIsNewProjectModalOpen(false);
+      setNewProjectData({ name: "", plan: "Business & Company Growth", notes: "" });
+      addToast("New project request submitted!", "success");
+      await fetchProjects();
+    } catch (err) {
+      addToast(err.message || "Failed to submit project request", "error");
     }
   };
 
@@ -133,15 +245,25 @@ export const ClientProjects = ({ user }) => {
         <h2 className="text-2xl font-serif text-gray-900 dark:text-white">
           My Projects
         </h2>
-        <div className="relative w-full md:w-64">
-          <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search projects..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm focus:ring-2 focus:ring-akatech-gold outline-none transition-all"
-          />
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="relative flex-1 md:w-64">
+            <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search projects..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm focus:ring-2 focus:ring-akatech-gold outline-none transition-all"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsNewProjectModalOpen(true)}
+            className="px-4 py-2 bg-akatech-gold text-black font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-akatech-goldDark hover:text-white transition-colors flex items-center gap-2 shrink-0"
+          >
+            <Icons.Plus className="w-4 h-4" />
+            Request Project
+          </button>
         </div>
       </div>
 
@@ -149,45 +271,52 @@ export const ClientProjects = ({ user }) => {
         {/* Project List */}
         <div className="lg:col-span-1 space-y-4">
           {filteredProjects.length > 0 ? (
-            filteredProjects.map((project) => (
-              <motion.div
-                key={project.id}
-                layoutId={`project-${project.id}`}
-                onClick={() => setSelectedProject(project)}
-                className={`p-6 rounded-lg border cursor-pointer transition-all ${
-                  selectedProject?.id === project.id
-                    ? "bg-white dark:bg-akatech-card border-akatech-gold shadow-md"
-                    : "bg-white dark:bg-akatech-card border-gray-200 dark:border-white/10 hover:border-akatech-gold/50"
-                }`}
-              >
-                <div className="flex justify-between items-start mb-2">
-                  <h3 className="font-bold text-gray-900 dark:text-white">
-                    {project.title}
-                  </h3>
-                  <span
-                    className={`text-[10px] uppercase font-bold px-2 py-1 rounded border ${
-                      project.status === "In Progress"
-                        ? "bg-akatech-gold/10 text-akatech-gold border-akatech-gold/20"
-                        : "bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/10"
-                    }`}
-                  >
-                    {project.status}
-                  </span>
-                </div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 line-clamp-2 mb-4 leading-relaxed">
-                  {project.description}
-                </p>
-                <div className="mt-4 flex items-center gap-2 text-xs text-gray-400">
-                  <Icons.Activity className="w-3 h-3" />
-                  <span>
-                    Phase:{" "}
-                    <span className="text-gray-600 dark:text-gray-300">
-                      {project.currentPhase}
+            filteredProjects.map((project) => {
+              const stLower = String(project.status || "").toLowerCase();
+              const isInProgress = stLower === "in-progress" || stLower === "in progress";
+              const isCompleted = stLower === "completed";
+              return (
+                <motion.div
+                  key={project.id}
+                  layoutId={`project-${project.id}`}
+                  onClick={() => setSelectedProject(project)}
+                  className={`p-6 rounded-lg border cursor-pointer transition-all ${
+                    selectedProject?.id === project.id
+                      ? "bg-white dark:bg-akatech-card border-akatech-gold shadow-md"
+                      : "bg-white dark:bg-akatech-card border-gray-200 dark:border-white/10 hover:border-akatech-gold/50"
+                  }`}
+                >
+                  <div className="flex justify-between items-start mb-2">
+                    <h3 className="font-bold text-gray-900 dark:text-white">
+                      {project.title}
+                    </h3>
+                    <span
+                      className={`text-[10px] uppercase font-bold px-2 py-1 rounded border ${
+                        isCompleted
+                          ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800/40"
+                          : isInProgress
+                            ? "bg-akatech-gold/10 text-akatech-gold border-akatech-gold/20"
+                            : "bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/10"
+                      }`}
+                    >
+                      {project.status}
                     </span>
-                  </span>
-                </div>
-              </motion.div>
-            ))
+                  </div>
+                  <p className="text-sm text-gray-600 dark:text-gray-400 line-clamp-2 mb-4 leading-relaxed">
+                    {project.description}
+                  </p>
+                  <div className="mt-4 flex items-center gap-2 text-xs text-gray-400">
+                    <Icons.Activity className="w-3 h-3" />
+                    <span>
+                      Phase:{" "}
+                      <span className="text-gray-600 dark:text-gray-300">
+                        {project.currentPhase}
+                      </span>
+                    </span>
+                  </div>
+                </motion.div>
+              );
+            })
           ) : (
             <div className="text-center py-8 text-gray-500 dark:text-gray-400">
               No projects found matching your search.
@@ -267,10 +396,13 @@ export const ClientProjects = ({ user }) => {
                         Deliverables
                       </h3>
                       <button
+                        type="button"
+                        disabled={isUploadingFile}
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-xs text-akatech-gold hover:underline font-bold flex items-center gap-1"
+                        className="text-xs text-akatech-gold hover:underline font-bold flex items-center gap-1 disabled:opacity-50"
                       >
-                        <Icons.Upload className="w-3 h-3" /> Upload
+                        <Icons.Upload className="w-3 h-3" />{" "}
+                        {isUploadingFile ? "Uploading..." : "Upload File"}
                       </button>
                       <input
                         type="file"
@@ -285,23 +417,25 @@ export const ClientProjects = ({ user }) => {
                       <ul className="space-y-3">
                         {selectedProject.files.map((file, i) => (
                           <li
-                            key={i}
+                            key={file.id || i}
                             className="flex items-center justify-between p-3 bg-gray-50 dark:bg-white/5 rounded border border-gray-200 dark:border-white/5 group"
                           >
-                            <div className="flex items-center gap-3">
-                              <Icons.FileText className="w-4 h-4 text-gray-400" />
-                              <div>
-                                <p className="text-sm font-medium text-gray-900 dark:text-white">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <Icons.FileText className="w-4 h-4 text-gray-400 shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
                                   {file.name}
                                 </p>
                                 <p className="text-[10px] text-gray-500">
-                                  {file.date} • {file.size}
+                                  {file.date ? new Date(file.date).toLocaleDateString() : ""} • {file.size}
                                 </p>
                               </div>
                             </div>
                             <button
-                              className="text-gray-400 hover:text-akatech-gold transition-colors p-1 rounded hover:bg-gray-100 dark:hover:bg-white/10"
-                              title="Download"
+                              type="button"
+                              onClick={() => handleDownloadDeliverable(file)}
+                              className="text-gray-400 hover:text-akatech-gold transition-colors p-1 rounded hover:bg-gray-100 dark:hover:bg-white/10 shrink-0"
+                              title={file.url ? "Open Link" : "Download"}
                             >
                               <Icons.Download className="w-4 h-4" />
                             </button>
@@ -326,8 +460,16 @@ export const ClientProjects = ({ user }) => {
 
       {/* Request Update Modal */}
       {isRequestModalOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-akatech-card p-6 rounded-lg w-full max-w-md border border-gray-200 dark:border-white/10 shadow-xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setIsRequestModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-akatech-card p-6 rounded-lg w-full max-w-md border border-gray-200 dark:border-white/10 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-xl font-bold text-gray-900 dark:text-white">
                 Request Project Update
@@ -365,6 +507,98 @@ export const ClientProjects = ({ user }) => {
                   className="px-4 py-2 bg-akatech-gold text-white rounded-lg font-bold hover:bg-akatech-goldDark transition-colors text-sm"
                 >
                   Send Request
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* New Project Request Modal */}
+      {isNewProjectModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setIsNewProjectModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-akatech-card p-6 rounded-lg w-full max-w-md border border-gray-200 dark:border-white/10 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+                Request New Project
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsNewProjectModalOpen(false)}
+                className="text-gray-400 hover:text-red-500 transition-colors"
+              >
+                <Icons.X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateProjectRequest} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Project Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newProjectData.name}
+                  onChange={(e) =>
+                    setNewProjectData({ ...newProjectData, name: e.target.value })
+                  }
+                  placeholder="e.g., Company Ecommerce Platform"
+                  className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Package / Plan
+                </label>
+                <select
+                  value={newProjectData.plan}
+                  onChange={(e) =>
+                    setNewProjectData({ ...newProjectData, plan: e.target.value })
+                  }
+                  className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
+                >
+                  <option value="Startup & Individual">Startup & Individual</option>
+                  <option value="Business & Company Growth">Business & Company Growth</option>
+                  <option value="Online Business & Commerce">Online Business & Commerce</option>
+                  <option value="Custom Enterprise Solution">Custom Enterprise Solution</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Project Brief & Requirements
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={newProjectData.notes}
+                  onChange={(e) =>
+                    setNewProjectData({ ...newProjectData, notes: e.target.value })
+                  }
+                  placeholder="Describe your goals, key features, and target timeline..."
+                  className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none resize-none text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewProjectModalOpen(false)}
+                  className="px-4 py-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-akatech-gold text-black rounded-lg text-sm font-bold hover:bg-akatech-goldDark hover:text-white transition-colors"
+                >
+                  Submit Project Request
                 </button>
               </div>
             </form>

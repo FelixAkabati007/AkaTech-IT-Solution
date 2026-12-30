@@ -1242,5 +1242,64 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(Array.isArray(logsRes.data)).toBe(true);
       expect(logsRes.data.length).toBeGreaterThanOrEqual(7);
     });
+
+    it("supports project deliverables with RBAC, outbound email persistence, and authenticated client project creation", async () => {
+      // 1. Authenticated client creates a new project request -> linked to user-client-1
+      const reqProjRes = await api("/api/projects", {
+        method: "POST",
+        role: "client",
+        body: {
+          name: "Client Portal Extension",
+          plan: "Business & Company Growth",
+          notes: "Custom dashboard module",
+        },
+      });
+      expect(reqProjRes.status).toBe(201);
+      expect(reqProjRes.data.project?.userId).toBe("user-client-1");
+      const newProjId = reqProjRes.data.project.id;
+
+      // 2. Owner and project_manager can add deliverables; another client is blocked (403)
+      const otherClientAttempt = await api(`/api/projects/${newProjId}/deliverables`, {
+        method: "POST",
+        role: "client2",
+        body: { name: "Unauthorized File", url: "https://example.com/a.pdf" },
+      });
+      expect(otherClientAttempt.status).toBe(403);
+
+      const ownerUpload = await api(`/api/projects/${newProjId}/deliverables`, {
+        method: "POST",
+        role: "client",
+        body: {
+          name: "Requirements Spec",
+          url: "https://example.com/spec.pdf",
+          size: "External Link",
+        },
+      });
+      expect(ownerUpload.status).toBe(201);
+      expect(ownerUpload.data.files).toHaveLength(1);
+      const fileId = ownerUpload.data.deliverable.id;
+
+      // Delete deliverable by admin
+      const delFile = await api(`/api/projects/${newProjId}/deliverables/${fileId}`, {
+        method: "DELETE",
+        role: "admin",
+      });
+      expect(delFile.status).toBe(200);
+      expect(delFile.data.files).toHaveLength(0);
+
+      // 3. Outbound staff email persists into messages table with direction='outbound'
+      const emailRes = await api("/api/send-email", {
+        method: "POST",
+        role: "admin",
+        body: {
+          to: "client1@example.com",
+          subject: "Project Kickoff",
+          message: "Welcome aboard!",
+        },
+      });
+      expect(emailRes.status).toBe(200);
+      expect(emailRes.data.record?.direction).toBe("outbound");
+      expect(store.messages.some((m) => m.direction === "outbound" && m.email === "client1@example.com")).toBe(true);
+    });
   });
 });

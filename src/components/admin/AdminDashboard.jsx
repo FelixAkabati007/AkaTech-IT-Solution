@@ -4,7 +4,7 @@ import { Card } from "@components/ui/Card";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
 
-export const AdminDashboard = () => {
+export const AdminDashboard = ({ user, setActiveTab }) => {
   const { addToast } = useToast();
   const { socket } = useSyncStatus();
   const [stats, setStats] = useState({
@@ -16,9 +16,12 @@ export const AdminDashboard = () => {
   });
   const [recentLogs, setRecentLogs] = useState([]);
   const [systemHealth, setSystemHealth] = useState({
-    serverLoad: 24,
-    memoryUsage: 58,
-    databaseStorage: 45,
+    serverLoad: 0,
+    memoryUsage: 0,
+    databaseStorage: 0,
+    dbLatency: null,
+    dbSize: "Checking...",
+    runtime: "node-server",
   });
 
   useEffect(() => {
@@ -42,7 +45,7 @@ export const AdminDashboard = () => {
         if (logsRes && logsRes.ok) {
           const logsData = await logsRes.json();
           if (Array.isArray(logsData)) {
-            setRecentLogs(logsData.slice(0, 5));
+            setRecentLogs(logsData.slice(0, 6));
           }
         }
 
@@ -58,7 +61,7 @@ export const AdminDashboard = () => {
                     healthData.serverLoad ??
                     healthData.cpuLoad ??
                     healthData.load ??
-                    24
+                    0
                 )
               )
             );
@@ -71,7 +74,7 @@ export const AdminDashboard = () => {
                     healthData.memoryUsage ??
                     healthData.memory?.percentage ??
                     healthData.memory ??
-                    58
+                    0
                 )
               )
             );
@@ -84,16 +87,22 @@ export const AdminDashboard = () => {
                     healthData.databaseStorage ??
                     healthData.dbStorage ??
                     healthData.storage ??
-                    45
+                    0
                 )
               )
             );
             setSystemHealth({
-              serverLoad: Number.isFinite(serverLoad) ? serverLoad : 24,
-              memoryUsage: Number.isFinite(memoryUsage) ? memoryUsage : 58,
+              serverLoad: Number.isFinite(serverLoad) ? serverLoad : 0,
+              memoryUsage: Number.isFinite(memoryUsage) ? memoryUsage : 0,
               databaseStorage: Number.isFinite(databaseStorage)
                 ? databaseStorage
-                : 45,
+                : 0,
+              dbLatency:
+                typeof healthData.database?.latency === "number"
+                  ? healthData.database.latency
+                  : null,
+              dbSize: healthData.database?.dbSize || "Connected",
+              runtime: healthData.server?.runtime || "node-server",
             });
           }
         }
@@ -104,13 +113,11 @@ export const AdminDashboard = () => {
     };
 
     if (socket) {
-      // Listen for new user registrations
       socket.on("new_user", (data) => {
         addToast(`New registration: ${data.user.name || "Client"}`, "success");
         fetchData();
       });
 
-      // Listen for generic dashboard updates and invoice events
       socket.on("dashboard_update", fetchData);
       socket.on("invoice_generated", fetchData);
       socket.on("invoice_created", fetchData);
@@ -122,7 +129,6 @@ export const AdminDashboard = () => {
 
     fetchData();
 
-    // Real-time sync listeners
     const handleStorageChange = (e) => {
       if (
         ["projects", "tickets", "subscriptions", "users", "invoices"].includes(
@@ -140,7 +146,6 @@ export const AdminDashboard = () => {
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("subscriptionUpdated", handleCustomEvent);
 
-    // Poll system health every 30 seconds while tab is visible
     const healthInterval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
         fetchData();
@@ -164,97 +169,168 @@ export const AdminDashboard = () => {
     };
   }, [socket]);
 
+  const role = user?.role || "admin";
+  const isFullAdmin = ["admin", "super_admin"].includes(role);
+  const canAccessProjects = isFullAdmin || role === "project_manager";
+  const canAccessFinance = isFullAdmin || role === "finance";
+
   const statCards = [
     {
       label: "Total Users",
       val: stats.totalUsers,
       icon: Icons.Users,
-      change: "+12%",
+      subtitle: "Registered accounts",
+      tab: "clients",
+      allowed: true,
     },
     {
       label: "Active Projects",
       val: stats.activeProjects,
       icon: Icons.Briefcase,
-      change: "+5%",
+      subtitle: "Pending & in progress",
+      tab: "projects",
+      allowed: canAccessProjects,
     },
     {
       label: "Total Revenue",
-      val: `GH₵ ${stats.totalRevenue.toLocaleString()}`,
+      val: `GH₵ ${(stats.totalRevenue || 0).toLocaleString()}`,
       icon: Icons.CreditCard,
-      change: "+24%",
+      subtitle: "Paid invoices",
+      tab: "billing",
+      allowed: canAccessFinance,
     },
     {
       label: "Outstanding",
       val: `GH₵ ${(stats.outstandingRevenue || 0).toLocaleString()}`,
-      icon: Icons.Clock, // Or another icon
-      change: "Due",
-      isNegative: true,
+      icon: Icons.Clock,
+      subtitle: "Unpaid & overdue",
+      isNegative: (stats.outstandingRevenue || 0) > 0,
+      tab: "billing",
+      allowed: canAccessFinance,
     },
     {
       label: "Pending Tickets",
       val: stats.pendingTickets,
       icon: Icons.LifeBuoy,
-      change: "-2%",
-      isNegative: false,
+      subtitle: "Open support queue",
+      isNegative: (stats.pendingTickets || 0) > 0,
+      tab: "support",
+      allowed: canAccessProjects,
     },
   ];
 
-  return (
-    <div className="p-8 space-y-8">
-      <h2 className="text-3xl font-serif text-gray-900 dark:text-white">
-        Admin Dashboard
-      </h2>
+  const quickActions = [
+    { id: "clients", label: "Manage Clients", icon: Icons.Users, allowed: true },
+    { id: "projects", label: "Manage Projects", icon: Icons.Briefcase, allowed: canAccessProjects },
+    { id: "billing", label: "Invoices & Billing", icon: Icons.CreditCard, allowed: canAccessFinance },
+    { id: "support", label: "Support Queue", icon: Icons.LifeBuoy, allowed: canAccessProjects },
+    { id: "messages", label: "Inbox & Emails", icon: Icons.MessageSquare, allowed: true },
+    { id: "notifications", label: "Broadcast Alert", icon: Icons.Bell, allowed: isFullAdmin },
+  ].filter((a) => a.allowed);
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {statCards.map((stat, i) => (
-          <Card
-            key={i}
-            hoverEffect={true}
-            glass={false}
-            className="bg-white dark:bg-akatech-card"
-          >
-            <div className="flex justify-between items-start mb-4">
-              <span className="text-gray-500 text-xs uppercase tracking-widest">
-                {stat.label}
-              </span>
-              <div className="p-2 bg-akatech-gold/10 rounded-lg text-akatech-gold">
-                <stat.icon className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="flex items-end gap-3">
-              <span className="text-2xl font-bold text-gray-900 dark:text-white">
-                {stat.val}
-              </span>
-              <span
-                className={`text-xs font-medium mb-1 ${
-                  stat.isNegative ? "text-red-500" : "text-green-500"
-                }`}
+  return (
+    <div className="p-4 md:p-8 space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-3xl font-serif text-gray-900 dark:text-white">
+            Admin Dashboard
+          </h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            Live Neon PostgreSQL metrics & operational workspace
+          </p>
+        </div>
+        {setActiveTab && (
+          <div className="flex flex-wrap gap-2">
+            {quickActions.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                onClick={() => setActiveTab(action.id)}
+                className="px-3 py-2 rounded-lg bg-white dark:bg-akatech-card border border-gray-200 dark:border-white/10 text-xs font-bold text-gray-700 dark:text-gray-200 hover:border-akatech-gold hover:text-akatech-gold transition-colors flex items-center gap-2 shadow-sm"
               >
-                {stat.change}
-              </span>
-            </div>
-          </Card>
-        ))}
+                <action.icon className="w-4 h-4 text-akatech-gold" />
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
+        {statCards.map((stat, i) => {
+          const isClickable = Boolean(setActiveTab && stat.allowed && stat.tab);
+          return (
+            <Card
+              key={i}
+              hoverEffect={isClickable}
+              glass={false}
+              onClick={() => isClickable && setActiveTab(stat.tab)}
+              role={isClickable ? "button" : undefined}
+              tabIndex={isClickable ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (isClickable && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  setActiveTab(stat.tab);
+                }
+              }}
+              className={`bg-white dark:bg-akatech-card ${
+                isClickable ? "cursor-pointer focus:ring-2 focus:ring-akatech-gold outline-none" : ""
+              }`}
+            >
+              <div className="flex justify-between items-start mb-4">
+                <span className="text-gray-500 text-xs uppercase tracking-widest">
+                  {stat.label}
+                </span>
+                <div className="p-2 bg-akatech-gold/10 rounded-lg text-akatech-gold">
+                  <stat.icon className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="block text-2xl font-bold text-gray-900 dark:text-white">
+                  {stat.val}
+                </span>
+                <span
+                  className={`block text-xs font-medium ${
+                    stat.isNegative ? "text-amber-600 dark:text-amber-400" : "text-gray-500 dark:text-gray-400"
+                  }`}
+                >
+                  {stat.subtitle}
+                </span>
+              </div>
+            </Card>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Recent Activity */}
         <Card glass={false} className="bg-white dark:bg-akatech-card">
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
-            Recent Activity
-          </h3>
-          <div className="space-y-6">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+              Recent Activity
+            </h3>
+            {isFullAdmin && setActiveTab && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("settings")}
+                className="text-xs font-bold uppercase tracking-wider text-akatech-gold hover:underline"
+              >
+                Full Audit Log
+              </button>
+            )}
+          </div>
+          <div className="space-y-5">
             {recentLogs.length > 0 ? (
               recentLogs.map((log) => {
                 const logDate = log.createdAt || log.timestamp;
                 return (
                   <div key={log.id} className="flex gap-4">
                     <div className="w-2 h-2 mt-2 rounded-full bg-akatech-gold shrink-0"></div>
-                    <div>
-                      <p className="text-sm text-gray-900 dark:text-white font-medium">
+                    <div className="min-w-0">
+                      <p className="text-sm text-gray-900 dark:text-white font-medium truncate">
                         {log.action || "System activity"}
                       </p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-gray-500 truncate">
                         {logDate
                           ? new Date(logDate).toLocaleString()
                           : "Recently"}{" "}
@@ -274,9 +350,16 @@ export const AdminDashboard = () => {
 
         {/* System Health */}
         <Card glass={false} className="bg-white dark:bg-akatech-card">
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
-            System Health
-          </h3>
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+              System Health
+            </h3>
+            <span className="text-xs font-mono px-2 py-1 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400">
+              {systemHealth.dbLatency !== null
+                ? `Neon ${systemHealth.dbLatency}ms`
+                : systemHealth.runtime}
+            </span>
+          </div>
           <div className="space-y-4">
             <div>
               <div className="flex justify-between text-sm mb-1">
@@ -313,7 +396,7 @@ export const AdminDashboard = () => {
             <div>
               <div className="flex justify-between text-sm mb-1">
                 <span className="text-gray-600 dark:text-gray-400">
-                  Database Storage
+                  Database Storage ({systemHealth.dbSize})
                 </span>
                 <span className="text-blue-500 font-bold">
                   {systemHealth.databaseStorage}%

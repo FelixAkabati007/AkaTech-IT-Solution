@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
-// import { localDataService } from "@lib/localData"; // Removed mock service
+import { useToast } from "@components/ui/ToastProvider";
 import { ClientSelectionModal } from "./ClientSelectionModal";
 
 /**
@@ -8,17 +8,22 @@ import { ClientSelectionModal } from "./ClientSelectionModal";
  *
  * Manages the full lifecycle of client projects.
  * Features:
- * - List view of all projects with status and phase indicators
+ * - List view of all projects with status, phase, and deliverables
  * - Create/Edit functionality via modal
  * - Delete capability
  * - Integration with secure API for data persistence
  */
 export const AdminProjects = () => {
+  const { addToast } = useToast();
   // State for project list and UI controls
   const [projects, setProjects] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
   const [currentProject, setCurrentProject] = useState(null);
+
+  // Deliverable attachment state (for editing existing project)
+  const [deliverableForm, setDeliverableForm] = useState({ name: "", url: "" });
+  const [isUploadingDeliverable, setIsUploadingDeliverable] = useState(false);
 
   // Search, Filter, Pagination
   const [searchQuery, setSearchQuery] = useState("");
@@ -87,11 +92,13 @@ export const AdminProjects = () => {
         title: p.name,
         description: p.notes,
         status: normalizeProjectStatus(p.status),
-        currentPhase: p.plan, // Using plan as phase proxy
+        currentPhase: p.plan,
+        files: Array.isArray(p.files) ? p.files : [],
       }));
       setProjects(mappedProjects);
     } catch (error) {
       console.error("Error loading data:", error);
+      addToast("Failed to load projects or clients", "error");
     } finally {
       setIsLoadingClients(false);
       setIsLoadingProjects(false);
@@ -103,11 +110,12 @@ export const AdminProjects = () => {
    * @param {Object} project - The project to edit (null for new project)
    */
   const handleOpenModal = (project = null) => {
+    setDeliverableForm({ name: "", url: "" });
     if (project) {
       setCurrentProject(project);
       setFormData({
         title: project.title,
-        clientId: project.clientId,
+        clientId: project.clientId || "",
         description: project.description || "",
         status: normalizeProjectStatus(project.status),
       });
@@ -125,6 +133,10 @@ export const AdminProjects = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!formData.clientId) {
+      addToast("Please select a client before saving the project", "error");
+      return;
+    }
     try {
       const method = currentProject ? "PUT" : "POST";
       const url = currentProject
@@ -140,11 +152,71 @@ export const AdminProjects = () => {
 
       if (!res.ok) throw new Error("Failed to save project");
 
+      addToast(
+        currentProject ? "Project updated successfully" : "Project created successfully",
+        "success"
+      );
       loadData();
       setIsModalOpen(false);
     } catch (error) {
       console.error("Save error:", error);
-      alert("Failed to save project");
+      addToast(error.message || "Failed to save project", "error");
+    }
+  };
+
+  const handleAddDeliverable = async () => {
+    if (!currentProject || !deliverableForm.name.trim() || !deliverableForm.url.trim()) {
+      addToast("Enter both deliverable title and link URL", "error");
+      return;
+    }
+    setIsUploadingDeliverable(true);
+    try {
+      const res = await fetch(`/api/projects/${currentProject.id}/deliverables`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: deliverableForm.name.trim(),
+          url: deliverableForm.url.trim(),
+          size: "External Link",
+          type: "link",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to attach deliverable");
+      setCurrentProject((prev) => ({ ...prev, files: data.files || [] }));
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === currentProject.id ? { ...p, files: data.files || [] } : p
+        )
+      );
+      setDeliverableForm({ name: "", url: "" });
+      addToast("Deliverable attached to project", "success");
+    } catch (err) {
+      addToast(err.message || "Failed to attach deliverable", "error");
+    } finally {
+      setIsUploadingDeliverable(false);
+    }
+  };
+
+  const handleRemoveDeliverable = async (fileId) => {
+    if (!currentProject) return;
+    try {
+      const res = await fetch(
+        `/api/projects/${currentProject.id}/deliverables/${fileId}`,
+        { method: "DELETE", credentials: "include" }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to remove deliverable");
+      setCurrentProject((prev) => ({ ...prev, files: data.files || [] }));
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === currentProject.id ? { ...p, files: data.files || [] } : p
+        )
+      );
+      addToast("Deliverable removed", "success");
+    } catch (err) {
+      addToast(err.message || "Failed to remove deliverable", "error");
     }
   };
 
@@ -156,10 +228,11 @@ export const AdminProjects = () => {
           credentials: "include",
         });
         if (!res.ok) throw new Error("Failed to delete project");
+        addToast("Project deleted", "success");
         loadData();
       } catch (error) {
         console.error("Delete error:", error);
-        alert("Failed to delete project");
+        addToast("Failed to delete project", "error");
       }
     }
   };
@@ -178,10 +251,11 @@ export const AdminProjects = () => {
         }),
       });
       if (!res.ok) throw new Error("Failed to update status");
+      addToast(`Project status updated to ${newStatus}`, "success");
       loadData();
     } catch (error) {
       console.error("Status update error:", error);
-      alert("Failed to update status");
+      addToast("Failed to update status", "error");
     }
   };
 
@@ -488,6 +562,66 @@ export const AdminProjects = () => {
                   className="w-full px-3 py-2 bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-akatech-gold focus:border-transparent outline-none transition-all resize-none"
                 />
               </div>
+
+              {currentProject && (
+                <div className="pt-2 border-t border-gray-200 dark:border-white/10 space-y-3">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Project Deliverables ({currentProject.files?.length || 0})
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      placeholder="Deliverable title"
+                      value={deliverableForm.name}
+                      onChange={(e) =>
+                        setDeliverableForm({ ...deliverableForm, name: e.target.value })
+                      }
+                      className="flex-1 px-3 py-2 text-xs bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-lg outline-none focus:ring-2 focus:ring-akatech-gold"
+                    />
+                    <input
+                      type="url"
+                      placeholder="https://..."
+                      value={deliverableForm.url}
+                      onChange={(e) =>
+                        setDeliverableForm({ ...deliverableForm, url: e.target.value })
+                      }
+                      className="flex-1 px-3 py-2 text-xs bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-lg outline-none focus:ring-2 focus:ring-akatech-gold"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddDeliverable}
+                      disabled={isUploadingDeliverable}
+                      className="px-3 py-2 text-xs font-bold bg-gray-900 dark:bg-white/10 text-white rounded-lg hover:bg-akatech-gold hover:text-black transition-colors disabled:opacity-50"
+                    >
+                      {isUploadingDeliverable ? "Saving..." : "Attach"}
+                    </button>
+                  </div>
+                  {Array.isArray(currentProject.files) &&
+                    currentProject.files.length > 0 && (
+                      <ul className="space-y-1.5 max-h-28 overflow-y-auto">
+                        {currentProject.files.map((file) => (
+                          <li
+                            key={file.id || file.name}
+                            className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10"
+                          >
+                            <span className="truncate text-gray-800 dark:text-gray-200">
+                              {file.name}
+                            </span>
+                            {file.id && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveDeliverable(file.id)}
+                                className="text-red-500 hover:text-red-700 ml-2 shrink-0"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                </div>
+              )}
 
               <div className="flex justify-end pt-4">
                 <button

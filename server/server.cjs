@@ -142,6 +142,7 @@ app.use(
 );
 app.use(
   bodyParser.json({
+    limit: "5mb",
     verify: (req, res, buf) => {
       req.rawBody = buf.toString();
     },
@@ -1401,6 +1402,117 @@ app.delete(
   },
 );
 
+app.post(
+  "/api/projects/:id/deliverables",
+  authenticateToken,
+  async (req, res) => {
+    const { id } = req.params;
+    const { name, url, dataUrl, size, type } = req.body;
+
+    if (!name || (!url && !dataUrl)) {
+      return res
+        .status(400)
+        .json({ error: "Deliverable name and URL or file content are required." });
+    }
+
+    if (dataUrl && String(dataUrl).length > 3 * 1024 * 1024) {
+      return res
+        .status(400)
+        .json({ error: "Uploaded file must be 2MB or smaller." });
+    }
+
+    try {
+      const project = await dal.getProjectById(id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const isManager = isProjectManagerRole(req.user.role);
+      const isOwner =
+        project.userId === req.user.id ||
+        (project.email &&
+          req.user.email &&
+          project.email.toLowerCase() === req.user.email.toLowerCase());
+
+      if (!isManager && !isOwner) {
+        return res.status(403).json({ error: "Forbidden: Cannot modify this project" });
+      }
+
+      const newFile = {
+        id: crypto.randomUUID(),
+        name: xss(String(name).trim()),
+        url: url ? xss(String(url).trim()) : null,
+        dataUrl: dataUrl || null,
+        size: size ? xss(String(size)) : "Link",
+        type: type ? xss(String(type)) : "document",
+        uploadedBy: req.user.name || req.user.email,
+        uploadedRole: isManager ? "staff" : "client",
+        date: new Date().toISOString(),
+      };
+
+      const existingFiles = Array.isArray(project.files) ? project.files : [];
+      const updatedFiles = [newFile, ...existingFiles];
+      const updatedProject = await dal.updateProject(id, { files: updatedFiles });
+
+      await logAudit("ADD_PROJECT_DELIVERABLE", req.user.id || req.user.email, {
+        projectId: id,
+        fileId: newFile.id,
+        fileName: newFile.name,
+      });
+
+      res.status(201).json({
+        deliverable: newFile,
+        files: updatedProject?.files || updatedFiles,
+      });
+    } catch (error) {
+      console.error("Add Deliverable Error:", error);
+      res.status(500).json({ error: "Failed to save project deliverable" });
+    }
+  },
+);
+
+app.delete(
+  "/api/projects/:id/deliverables/:fileId",
+  authenticateToken,
+  async (req, res) => {
+    const { id, fileId } = req.params;
+    try {
+      const project = await dal.getProjectById(id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const isManager = isProjectManagerRole(req.user.role);
+      const isOwner =
+        project.userId === req.user.id ||
+        (project.email &&
+          req.user.email &&
+          project.email.toLowerCase() === req.user.email.toLowerCase());
+
+      if (!isManager && !isOwner) {
+        return res.status(403).json({ error: "Forbidden: Cannot modify this project" });
+      }
+
+      const existingFiles = Array.isArray(project.files) ? project.files : [];
+      const filteredFiles = existingFiles.filter((f) => f.id !== fileId);
+      const updatedProject = await dal.updateProject(id, { files: filteredFiles });
+
+      await logAudit("DELETE_PROJECT_DELIVERABLE", req.user.id || req.user.email, {
+        projectId: id,
+        fileId,
+      });
+
+      res.json({
+        message: "Deliverable removed",
+        files: updatedProject?.files || filteredFiles,
+      });
+    } catch (error) {
+      console.error("Delete Deliverable Error:", error);
+      res.status(500).json({ error: "Failed to remove project deliverable" });
+    }
+  },
+);
+
 // 1. Client Message Submission
 app.post("/api/client-messages", async (req, res) => {
   const { name, email, subject, message } = req.body;
@@ -1459,20 +1571,45 @@ app.post("/api/client-messages", async (req, res) => {
 
 // 1b. Project Request Submission
 app.post("/api/projects", async (req, res) => {
-  const { name, email, company, plan, notes } = req.body;
+  const { name, title, email, company, plan, notes, description } = req.body;
+  const projectName = name || title;
+  const projectNotes = notes !== undefined ? notes : description || "";
 
-  if (!name || !email || !plan) {
+  let resolvedUserId = null;
+  let resolvedEmail = email;
+  const token =
+    req.cookies?.auth_token ||
+    (req.headers["authorization"] &&
+      req.headers["authorization"].split(" ")[1]);
+  if (token && SECRET_KEY) {
+    try {
+      const decoded = jwt.verify(token, SECRET_KEY);
+      if (decoded?.id) {
+        const authUser = await dal.getUserById(decoded.id);
+        if (authUser) {
+          resolvedUserId = authUser.id;
+          resolvedEmail = resolvedEmail || authUser.email;
+        }
+      }
+    } catch {
+      // Guest submission or invalid optional token
+    }
+  }
+
+  if (!projectName || !resolvedEmail || !plan) {
     return res
       .status(400)
       .json({ error: "Name, email, and plan are required." });
   }
 
   const newProject = await dal.createProject({
-    name: xss(name),
-    email: xss(email),
+    ...(resolvedUserId ? { userId: resolvedUserId } : {}),
+    name: xss(projectName),
+    email: xss(resolvedEmail),
     company: xss(company || ""),
     plan: xss(plan),
-    notes: encrypt(xss(notes || "")),
+    notes: encrypt(xss(projectNotes)),
+    files: [],
     status: "pending",
   });
 
@@ -1480,13 +1617,17 @@ app.post("/api/projects", async (req, res) => {
     return res.status(503).json({ error: "Database unavailable" });
   }
 
-  await logAudit("PROJECT_REQUEST_SUBMITTED", newProject.email || "GUEST", {
+  await logAudit("PROJECT_REQUEST_SUBMITTED", resolvedUserId || newProject.email || "GUEST", {
     projectId: newProject.id,
     plan: newProject.plan,
   });
 
-  io.emit("new_project", { ...newProject, notes: xss(notes || "") });
-  res.status(201).json({ message: "Project request received." });
+  const safeProject = { ...newProject, notes: xss(projectNotes) };
+  io.emit("new_project", safeProject);
+  res.status(201).json({
+    message: "Project request received.",
+    project: safeProject,
+  });
 });
 
 const UUID_REGEX =
@@ -1951,11 +2092,22 @@ app.get(
   authorizeFinanceAccess,
   async (req, res) => {
     try {
-      const invoices = await dal.getAllInvoices();
-      const decryptedInvoices = invoices.map((inv) => ({
-        ...inv,
-        description: inv.description ? decrypt(inv.description) : "",
-      }));
+      const [invoices, users] = await Promise.all([
+        dal.getAllInvoices(),
+        dal.getAllUsers().catch(() => []),
+      ]);
+      const userMap = new Map(
+        (users || []).map((u) => [u.id, { name: u.name, email: u.email }]),
+      );
+      const decryptedInvoices = invoices.map((inv) => {
+        const owner = inv.userId ? userMap.get(inv.userId) : null;
+        return {
+          ...inv,
+          userName: owner?.name || null,
+          userEmail: owner?.email || null,
+          description: inv.description ? decrypt(inv.description) : "",
+        };
+      });
       res.json(decryptedInvoices);
     } catch (error) {
       console.error("Get Admin Invoices Error:", error);
@@ -2133,29 +2285,32 @@ app.get(
     try {
       const dbHealth = await dal.getSystemHealth();
 
-      // Server Metrics
+      // Server & Process Metrics
       const freeMem = os.freemem();
       const totalMem = os.totalmem();
-      const memUsage = Math.round(((totalMem - freeMem) / totalMem) * 100);
+      const procMem = process.memoryUsage();
+      const memUsage =
+        totalMem > 0
+          ? Math.round(((totalMem - freeMem) / totalMem) * 100)
+          : Math.min(100, Math.round((procMem.heapUsed / Math.max(procMem.heapTotal, 1)) * 100));
 
-      const cpus = os.cpus().length;
-      const loadAvg = os.loadavg()[0];
+      const cpus = Math.max(1, os.cpus().length || 1);
+      const loadAvg = os.loadavg()[0] || 0;
       const loadPercentage = Math.min(Math.round((loadAvg / cpus) * 100), 100);
 
-      const displayLoad =
-        loadPercentage === 0
-          ? Math.floor(Math.random() * 20) + 5
-          : loadPercentage;
-
       res.json({
-        serverLoad: displayLoad,
+        serverLoad: loadPercentage,
         memoryUsage: memUsage,
         databaseStorage: dbHealth?.dbUsage ?? 0,
         server: {
-          uptime: os.uptime(),
-          load: displayLoad,
+          uptime: Math.round(process.uptime()),
+          osUptime: os.uptime(),
+          load: loadPercentage,
           memory: memUsage,
+          heapUsedMb: Math.round(procMem.heapUsed / 1024 / 1024),
+          rssMb: Math.round(procMem.rss / 1024 / 1024),
           platform: os.platform(),
+          runtime: process.env.VERCEL ? "vercel-serverless" : "node-server",
         },
         database: dbHealth,
       });
@@ -2352,13 +2507,34 @@ app.post(
         .json({ error: "Recipient, subject, and message are required" });
     }
 
+    const cleanTo = xss(String(to).trim());
+    const cleanSubject = xss(String(subject).trim());
+    const cleanBody = xss(String(message));
+
     try {
-      await sendEmail(xss(to), xss(subject), `<pre>${xss(message)}</pre>`);
-      await logAudit("SEND_EMAIL", req.user.id, {
-        to: xss(to),
-        subject: xss(subject),
+      await sendEmail(cleanTo, cleanSubject, `<pre>${cleanBody}</pre>`);
+
+      const savedMessage = await dal.createMessage({
+        name: req.user.name || req.user.email || "AkaTech Staff",
+        email: cleanTo,
+        subject: cleanSubject,
+        content: encrypt(cleanBody),
+        direction: "outbound",
+        status: "sent",
+        ip: req.ip,
+        userAgent: req.get("User-Agent") || "admin-portal",
       });
-      res.json({ message: "Email queued successfully" });
+
+      await logAudit("SEND_EMAIL", req.user.id || req.user.email, {
+        to: cleanTo,
+        subject: cleanSubject,
+        messageId: savedMessage?.id || null,
+      });
+
+      res.json({
+        message: "Email queued and saved to message history",
+        record: savedMessage ? { ...savedMessage, content: cleanBody } : null,
+      });
     } catch (error) {
       console.error("Send Email Error:", error);
       res.status(500).json({ error: "Failed to send email" });

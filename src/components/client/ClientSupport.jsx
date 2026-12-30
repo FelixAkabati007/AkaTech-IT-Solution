@@ -75,6 +75,9 @@ export const ClientSupport = ({ user }) => {
     }
   };
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+
   const handleReply = async (e) => {
     e.preventDefault();
     if (!replyMessage.trim() || !selectedTicket) return;
@@ -91,18 +94,34 @@ export const ClientSupport = ({ user }) => {
 
       if (res.ok) {
         const updatedTicket = await res.json();
-        // Update local state
         const updatedTickets = tickets.map((t) =>
           t.id === updatedTicket.id ? updatedTicket : t
         );
         setTickets(updatedTickets);
         setSelectedTicket(updatedTicket);
         setReplyMessage("");
+        addToast("Reply sent", "success");
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        addToast(errData.error || "Failed to send reply", "error");
       }
     } catch (error) {
       console.error("Failed to reply", error);
+      addToast("Failed to send reply", "error");
     }
   };
+
+  const filteredTickets = tickets.filter((t) => {
+    const matchesStatus =
+      statusFilter === "all" ||
+      String(t.status || "").toLowerCase() === statusFilter;
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      t.subject?.toLowerCase().includes(q) ||
+      t.message?.toLowerCase().includes(q);
+    return matchesStatus && matchesSearch;
+  });
 
   const getPriorityColor = (priority) => {
     switch (priority) {
@@ -117,23 +136,49 @@ export const ClientSupport = ({ user }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <h2 className="text-2xl font-serif text-gray-900 dark:text-white">
           Support Tickets
         </h2>
         <button
           onClick={() => setIsModalOpen(true)}
-          className="px-4 py-2 bg-akatech-gold text-white text-sm font-bold uppercase tracking-widest hover:bg-akatech-goldDark transition-colors flex items-center gap-2"
+          className="px-4 py-2 bg-akatech-gold text-white text-sm font-bold uppercase tracking-widest hover:bg-akatech-goldDark transition-colors flex items-center gap-2 rounded-lg"
         >
           <Icons.Plus className="w-4 h-4" /> New Ticket
         </button>
       </div>
 
+      <div className="flex flex-wrap gap-3 items-center">
+        <div className="relative flex-1 min-w-[200px]">
+          <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            type="text"
+            aria-label="Search my tickets"
+            placeholder="Search your tickets..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-9 pr-4 py-2 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-akatech-card text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none"
+          />
+        </div>
+        <select
+          aria-label="Filter tickets by status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3 py-2 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-akatech-card text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none"
+        >
+          <option value="all">All Statuses</option>
+          <option value="open">Open</option>
+          <option value="in-progress">In Progress</option>
+          <option value="resolved">Resolved</option>
+          <option value="closed">Closed</option>
+        </select>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Ticket List */}
         <div className="lg:col-span-1 space-y-4">
-          {tickets.length > 0 ? (
-            tickets.map((ticket) => (
+          {filteredTickets.length > 0 ? (
+            filteredTickets.map((ticket) => (
               <motion.div
                 key={ticket.id}
                 layoutId={`ticket-${ticket.id}`}

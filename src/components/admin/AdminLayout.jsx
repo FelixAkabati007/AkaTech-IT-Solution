@@ -68,7 +68,7 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const renderTabBody = () => {
     switch (activeTab) {
       case "dashboard":
-        return <AdminDashboard user={user} />;
+        return <AdminDashboard user={user} setActiveTab={setActiveTab} />;
       case "messages":
         return <AdminMessages />;
       case "notifications":
@@ -88,7 +88,7 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
       case "profile":
         return <AdminProfile user={user} onUserUpdate={onUserUpdate} />;
       default:
-        return <AdminDashboard user={user} />;
+        return <AdminDashboard user={user} setActiveTab={setActiveTab} />;
     }
   };
 
@@ -234,7 +234,7 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
               <Icons.Menu className="w-6 h-6" />
             </button>
             <h2 className="text-xl font-serif text-gray-900 dark:text-white">
-              {menuItems.find((m) => m.id === activeTab)?.label}
+              {menuItems.find((m) => m.id === activeTab)?.label || "Profile"}
             </h2>
           </div>
 
@@ -250,14 +250,25 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
               >
                 <div className="text-right hidden sm:block">
                   <p className="text-sm font-bold text-gray-900 dark:text-white group-hover:text-akatech-gold transition-colors">
-                    {user.name}
+                    {user?.name}
                   </p>
-                  <p className="text-xs text-gray-500">
-                    {user.role || "Admin"}
+                  <p className="text-xs text-gray-500 capitalize">
+                    {(user?.role || "admin").replace("_", " ")}
                   </p>
                 </div>
-                <div className="w-10 h-10 bg-akatech-gold rounded-full flex items-center justify-center text-black font-bold ring-2 ring-white/10 shadow-lg group-hover:shadow-akatech-gold/20 transition-all">
-                  {user.avatar}
+                <div className="w-10 h-10 bg-akatech-gold rounded-full flex items-center justify-center text-black font-bold ring-2 ring-white/10 shadow-lg group-hover:shadow-akatech-gold/20 transition-all overflow-hidden">
+                  {user?.avatarUrl ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user?.name || "Admin Avatar"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    user?.avatar ||
+                    (user?.name
+                      ? user.name.substring(0, 2).toUpperCase()
+                      : "AD")
+                  )}
                 </div>
                 <Icons.ChevronRight
                   className={`w-4 h-4 text-gray-400 transition-transform duration-300 ${
@@ -284,10 +295,10 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
                     >
                       <div className="p-4 border-b border-gray-200 dark:border-white/5 bg-gray-50 dark:bg-white/5">
                         <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                          {user.name}
+                          {user?.name}
                         </p>
                         <p className="text-xs text-gray-500 truncate">
-                          {user.email || "admin@akatech.com"}
+                          {user?.email}
                         </p>
                       </div>
                       <div role="menu" aria-label="User profile options">
@@ -302,16 +313,18 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
                           >
                             <Icons.User className="w-4 h-4" /> Profile
                           </button>
-                          <button
-                            role="menuitem"
-                            onClick={() => {
-                              setActiveTab("settings");
-                              setIsProfileOpen(false);
-                            }}
-                            className="w-full flex items-center gap-3 p-2 rounded-lg text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-akatech-gold transition-colors focus:outline-none focus:bg-gray-100 dark:focus:bg-white/5"
-                          >
-                            <Icons.Settings className="w-4 h-4" /> Settings
-                          </button>
+                          {isFullAdmin && (
+                            <button
+                              role="menuitem"
+                              onClick={() => {
+                                setActiveTab("settings");
+                                setIsProfileOpen(false);
+                              }}
+                              className="w-full flex items-center gap-3 p-2 rounded-lg text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-akatech-gold transition-colors focus:outline-none focus:bg-gray-100 dark:focus:bg-white/5"
+                            >
+                              <Icons.Settings className="w-4 h-4" /> Settings
+                            </button>
+                          )}
                         </div>
                         <div className="p-2 border-t border-gray-200 dark:border-white/5">
                           <button
