@@ -7,8 +7,11 @@ describe("About Page Layout & Optimized Images", () => {
   it("displays the company logo at the top header and positions Felix Akabati portrait below the leadership bio", () => {
     render(<About onNavigate={vi.fn()} />);
 
-    const logoContainer = screen.getByTestId("about-company-logo");
-    const companyImg = logoContainer.querySelector("img");
+    const logoEl = screen.getByTestId("about-company-logo");
+    expect(logoEl.className).not.toContain("border");
+    expect(logoEl.className).not.toContain("bg-gradient");
+    expect(logoEl.className).not.toContain("rounded");
+    const companyImg = logoEl.querySelector("img");
     expect(companyImg?.getAttribute("alt")).toBe("AkaTech Logo");
     expect(companyImg?.getAttribute("src")).toBe("/logo.png");
 

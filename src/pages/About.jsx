@@ -114,13 +114,10 @@ export const About = ({ user = null, onNavigate }) => {
           className="bg-white dark:bg-akatech-card rounded-2xl p-6 md:p-10 lg:p-12 shadow-lg dark:shadow-none border border-gray-200/80 dark:border-white/10 mb-8"
         >
           <div className="flex flex-col md:flex-row gap-8 lg:gap-10 items-center md:items-start">
-            <div
+            <Logo
               data-testid="about-company-logo"
-              className="w-32 h-32 md:w-44 md:h-44 shrink-0 rounded-2xl bg-gradient-to-br from-akatech-gold/10 via-white to-akatech-gold/20 dark:from-akatech-gold/15 dark:via-[#181818] dark:to-akatech-gold/5 border-2 border-akatech-gold/30 shadow-inner flex items-center justify-center p-5 relative"
-            >
-              <Logo className="w-full h-full" />
-              <span className="sr-only">AkaTech IT Solutions Official Logo</span>
-            </div>
+              className="w-28 h-28 md:w-40 md:h-40 shrink-0"
+            />
 
             <div className="text-center md:text-left flex-1 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-akatech-gold/10 border border-akatech-gold/25 text-akatech-goldDark dark:text-akatech-gold text-[11px] font-bold uppercase tracking-widest mb-4">

@@ -1,8 +1,11 @@
 import React from "react";
 import { cn } from "@lib/utils";
 
-export const Logo = ({ className }) => (
-  <div className={cn("flex items-center justify-center relative", className)}>
+export const Logo = ({ className, ...props }) => (
+  <div
+    className={cn("flex items-center justify-center relative", className)}
+    {...props}
+  >
     <picture className="w-full h-full">
       <source
         srcSet="/logo.webp 1x, /logo-2x.webp 2x"
