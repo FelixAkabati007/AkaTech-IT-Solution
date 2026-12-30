@@ -108,11 +108,11 @@ export const Hero = () => {
               ease: "easeInOut",
             }}
             whileHover={{ scale: 1.05, y: -5 }}
-            className="hidden md:flex absolute top-10 -left-4 md:-left-16 z-10 p-4 rounded-2xl shadow-2xl items-center gap-4 border border-gray-200/60 dark:border-white/15 bg-white/95 dark:bg-neutral-900/90 group transition-all duration-300"
+            className="flex absolute top-10 left-0 sm:-left-2 md:-left-10 lg:-left-6 xl:-left-10 z-30 p-2.5 sm:p-4 rounded-2xl shadow-2xl items-center gap-3 sm:gap-4 border border-gray-200/60 dark:border-white/15 bg-white/95 dark:bg-neutral-900/90 group transition-all duration-300"
           >
-            <div className="w-12 h-12 flex items-center justify-center relative rounded-xl bg-blue-500/10 border border-blue-500/20">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center relative rounded-xl bg-blue-500/10 border border-blue-500/20">
               <Icons.Code
-                size={26}
+                size={24}
                 className="text-blue-500 transform group-hover:rotate-12 transition-transform duration-500"
               />
             </div>
@@ -127,6 +127,7 @@ export const Hero = () => {
           </motion.div>
 
           <motion.div
+            data-testid="hero-analytics-badge"
             animate={{ y: [0, 15, 0] }}
             transition={{
               duration: 5,
@@ -135,10 +136,10 @@ export const Hero = () => {
               delay: 1,
             }}
             whileHover={{ scale: 1.05 }}
-            className="hidden md:flex absolute top-1/2 right-2 md:right-0 lg:right-2 xl:right-0 z-10 p-4 rounded-2xl shadow-[0_10px_40px_-10px_rgba(197,160,89,0.3)] items-center gap-4 border border-akatech-gold/30 bg-white/95 dark:bg-[#0a0a0a]/90 group"
+            className="flex absolute top-[46%] -translate-y-1/2 right-0 md:-right-3 lg:right-0 xl:-right-4 z-30 p-2.5 sm:p-4 rounded-2xl shadow-[0_12px_40px_-8px_rgba(197,160,89,0.38)] items-center gap-3 sm:gap-4 border border-akatech-gold/40 bg-white/95 dark:bg-[#0a0a0a]/95 backdrop-blur-sm group"
           >
-            <div className="w-12 h-12 rounded-full border border-akatech-gold/30 p-0.5 relative overflow-hidden group-hover:border-akatech-gold transition-colors duration-500">
-              <picture className="w-full h-full">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-akatech-gold/40 bg-white p-1 relative overflow-hidden group-hover:border-akatech-gold transition-colors duration-500 shadow-sm shrink-0">
+              <picture className="w-full h-full block">
                 <source srcSet="/analytics-3d.webp" type="image/webp" />
                 <img
                   src="/analytics-3d.jpg"
@@ -146,7 +147,7 @@ export const Hero = () => {
                   width="48"
                   height="48"
                   decoding="async"
-                  className="w-full h-full rounded-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+                  className="w-full h-full rounded-full object-contain group-hover:scale-105 transition-transform duration-300"
                 />
               </picture>
             </div>
@@ -169,10 +170,10 @@ export const Hero = () => {
               delay: 0.5,
             }}
             whileHover={{ scale: 1.05 }}
-            className="hidden md:flex absolute bottom-20 -left-6 md:-left-20 z-10 p-4 rounded-2xl shadow-2xl items-center gap-4 border border-gray-200/60 dark:border-white/20 bg-white/95 dark:bg-neutral-900/90 group overflow-hidden"
+            className="flex absolute bottom-20 left-0 sm:-left-2 md:-left-10 lg:-left-6 xl:-left-10 z-30 p-2.5 sm:p-4 rounded-2xl shadow-2xl items-center gap-3 sm:gap-4 border border-gray-200/60 dark:border-white/20 bg-white/95 dark:bg-neutral-900/90 group overflow-hidden"
           >
             <div className="absolute inset-0 bg-gradient-to-tr from-purple-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-            <div className="w-12 h-12 flex items-center justify-center relative z-10">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center relative z-10">
               <picture className="w-full h-full flex items-center justify-center">
                 <source srcSet="/ui-ux-3d.webp" type="image/webp" />
                 <img
@@ -195,7 +196,10 @@ export const Hero = () => {
             </div>
           </motion.div>
 
-          <div className="relative w-[280px] h-[580px] md:w-[320px] md:h-[650px] bg-black rounded-[55px] device-frame z-20 shadow-2xl overflow-hidden transition-all duration-500">
+          <div
+            data-testid="hero-iphone-frame"
+            className="relative w-[280px] h-[580px] md:w-[320px] md:h-[650px] bg-black rounded-[55px] device-frame z-20 shadow-2xl overflow-hidden transition-all duration-500"
+          >
             <div className="absolute top-24 -left-[2px] w-[3px] h-8 bg-gray-700 rounded-l-md"></div>
             <div className="absolute top-36 -left-[2px] w-[3px] h-16 bg-gray-700 rounded-l-md"></div>
             <div className="absolute top-28 -right-[2px] w-[3px] h-20 bg-gray-700 rounded-r-md"></div>
