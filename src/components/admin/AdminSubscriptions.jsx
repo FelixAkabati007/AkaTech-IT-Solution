@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { Pencil, Trash2, X } from "lucide-react";
-import { PROJECT_TYPES } from "../../lib/constants";
+import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
 
 const API_URL = "/api";
 
@@ -302,6 +302,13 @@ export const AdminSubscriptions = () => {
   };
 
   const getPlanDetails = (planName) => {
+    const featured = PRICING_PACKAGES.find((p) => p.name === planName);
+    if (featured) {
+      return {
+        name: featured.name,
+        price: Number(String(featured.price).replace(/[^0-9.]/g, "")) || 0,
+      };
+    }
     for (const category of PROJECT_TYPES) {
       const item = category.items.find((p) => p.name === planName);
       if (item) return item;

@@ -1363,6 +1363,32 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(freshCompleteRes.data.project.userId).toBe(freshCompleteRes.data.user.id);
       expect(freshCompleteRes.data.invoice.projectId).toBe(freshCompleteRes.data.project.id);
       expect(freshCompleteRes.data.invoice.amount).toBe("2500");
+
+      // 3. New management system packages resolve exact pricing
+      const expectedSystemPlans = [
+        { name: "Restaurant Management System", amount: "8500" },
+        { name: "School Management System", amount: "10000" },
+        { name: "Learning Management System", amount: "15000" },
+      ];
+      for (const pkg of expectedSystemPlans) {
+        const res = await api("/api/signup/complete", {
+          method: "POST",
+          role: "client",
+          body: {
+            email: "client1@example.com",
+            finalData: {
+              name: "Client One",
+              phone: "0240000001",
+              selectedPackage: pkg.name,
+            },
+          },
+        });
+        expect(res.status).toBe(200);
+        expect(res.data.project.plan).toBe(pkg.name);
+        expect(res.data.subscription.plan).toBe(pkg.name);
+        expect(res.data.invoice.amount).toBe(pkg.amount);
+        expect(res.data.invoice.projectId).toBe(res.data.project.id);
+      }
     });
   });
 });

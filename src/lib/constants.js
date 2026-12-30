@@ -27,6 +27,8 @@ export const PROJECT_TYPES = [
       { name: "HR management systems", price: 16000 },
       { name: "Document management systems", price: 10000 },
       { name: "Business intelligence dashboards", price: 20000 },
+      { name: "Restaurant Management System", price: 8500 },
+      { name: "School Management System", price: 10000 },
     ],
   },
   {
@@ -151,6 +153,54 @@ export const PRICING_PACKAGES = [
       "Secure Customer Accounts & Authentication",
       "Custom API & ERP Integrations",
       "6 Months VIP Support & Maintenance",
+    ],
+    recommended: false,
+  },
+  {
+    name: "Restaurant Management System",
+    audience: "Restaurants, Cafes & Hospitality",
+    price: "8,500",
+    description:
+      "End-to-end hospitality platform for Ghanaian restaurants, lounges, and food brands to streamline dine-in, kitchen workflow, and online orders.",
+    features: [
+      "Digital Menu & QR Table Ordering",
+      "POS Billing & Kitchen Display (KDS)",
+      "Table Reservations & Floor Management",
+      "Ingredient Inventory & Stock Alerts",
+      "Mobile Money (MTN MoMo, Telecel) & Card Pay",
+      "Daily Sales Reports & Staff Role Access",
+    ],
+    recommended: false,
+  },
+  {
+    name: "School Management System",
+    audience: "Schools, Colleges & Academies",
+    price: "10,000",
+    description:
+      "All-in-one academic and administrative portal designed for Ghanaian basic schools, senior high schools, and private academies.",
+    features: [
+      "Student Admissions & Enrollment Portal",
+      "School Fees Billing, Receipts & MoMo Pay",
+      "Attendance, Timetable & Gradebook",
+      "Parent, Teacher & Student Dashboards",
+      "Automated Report Cards & Transcripts",
+      "SMS & Email Parent Notifications",
+    ],
+    recommended: false,
+  },
+  {
+    name: "Learning Management System",
+    audience: "Training Institutes & E-Learning",
+    price: "15,000",
+    description:
+      "Scalable online learning platform for academies, tutors, and corporate training teams to deliver structured courses and certifications.",
+    features: [
+      "Course Builder, Video Lessons & Modules",
+      "Quizzes, Assignments & Auto-Grading",
+      "Live Class & Student Cohort Tracking",
+      "Automated Certificates & Badges",
+      "Course Enrollment & MoMo Checkout",
+      "Instructor & Learner Progress Analytics",
     ],
     recommended: false,
   },

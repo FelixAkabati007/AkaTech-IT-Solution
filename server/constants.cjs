@@ -27,6 +27,8 @@ const PROJECT_TYPES = [
       { name: "HR management systems", price: 16000 },
       { name: "Document management systems", price: 10000 },
       { name: "Business intelligence dashboards", price: 20000 },
+      { name: "Restaurant Management System", price: 8500 },
+      { name: "School Management System", price: 10000 },
     ],
   },
   {

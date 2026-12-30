@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
+import { PRICING_PACKAGES } from "@lib/constants";
 import ProjectEmptyState from "./ProjectEmptyState";
 
 export const ClientProjects = ({ user }) => {
@@ -565,9 +566,11 @@ export const ClientProjects = ({ user }) => {
                   }
                   className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
                 >
-                  <option value="Startup & Individual">Startup & Individual</option>
-                  <option value="Business & Company Growth">Business & Company Growth</option>
-                  <option value="Online Business & Commerce">Online Business & Commerce</option>
+                  {PRICING_PACKAGES.map((pkg) => (
+                    <option key={pkg.name} value={pkg.name}>
+                      {pkg.name}
+                    </option>
+                  ))}
                   <option value="Custom Enterprise Solution">Custom Enterprise Solution</option>
                 </select>
               </div>

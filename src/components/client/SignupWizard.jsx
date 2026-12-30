@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { GoogleLogin } from "@react-oauth/google";
 import { Icons } from "@components/ui/Icons";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
-import { PROJECT_TYPES } from "../../lib/constants";
+import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
 import { identityService } from "../../lib/IdentityService";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 
@@ -378,8 +378,10 @@ const StepDetails = ({
           <select
             value={selectedPackage?.name || ""}
             onChange={(e) => {
-              let pkg = null;
-              if (projectOptions) {
+              let pkg =
+                PRICING_PACKAGES.find((item) => item.name === e.target.value) ||
+                null;
+              if (!pkg && projectOptions) {
                 for (const cat of projectOptions) {
                   const found = cat.items.find(
                     (item) => item.name === e.target.value
@@ -402,6 +404,13 @@ const StepDetails = ({
             <option value="" disabled>
               Select Project
             </option>
+            <optgroup label="Featured Packages">
+              {PRICING_PACKAGES.map((pkg) => (
+                <option key={pkg.name} value={pkg.name}>
+                  {pkg.name} - GH₵ {pkg.price}
+                </option>
+              ))}
+            </optgroup>
             {projectOptions &&
               projectOptions.map((cat) => (
                 <optgroup key={cat.category} label={cat.category}>

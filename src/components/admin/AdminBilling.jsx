@@ -3,7 +3,7 @@ import { Icons } from "@components/ui/Icons";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
 import { jsPDF } from "jspdf";
-import { PROJECT_TYPES } from "../../lib/constants";
+import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
 
 export const AdminBilling = () => {
   const { addToast } = useToast();
@@ -681,14 +681,24 @@ export const AdminBilling = () => {
                       nextUserId = linkedProj.userId;
                     }
 
-                    // Check if selectedValue matches a project type price
-                    for (const cat of PROJECT_TYPES) {
-                      const item = cat.items.find(
-                        (i) => i.name === selectedValue
-                      );
-                      if (item) {
-                        newAmount = item.price;
-                        break;
+                    const featuredPkg = PRICING_PACKAGES.find(
+                      (p) => p.name === selectedValue
+                    );
+                    if (featuredPkg) {
+                      newAmount =
+                        Number(
+                          String(featuredPkg.price).replace(/[^0-9.]/g, "")
+                        ) || newAmount;
+                    } else {
+                      // Check if selectedValue matches a project type price
+                      for (const cat of PROJECT_TYPES) {
+                        const item = cat.items.find(
+                          (i) => i.name === selectedValue
+                        );
+                        if (item) {
+                          newAmount = item.price;
+                          break;
+                        }
                       }
                     }
 
@@ -710,6 +720,13 @@ export const AdminBilling = () => {
                       ))}
                     </optgroup>
                   )}
+                  <optgroup label="Featured Packages">
+                    {PRICING_PACKAGES.map((pkg) => (
+                      <option key={pkg.name} value={pkg.name}>
+                        {pkg.name}
+                      </option>
+                    ))}
+                  </optgroup>
                   {PROJECT_TYPES.map((cat) => (
                     <optgroup key={cat.category} label={cat.category}>
                       {cat.items.map((item) => (
