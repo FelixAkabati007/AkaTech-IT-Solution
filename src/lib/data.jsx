@@ -629,35 +629,47 @@ export const PORTFOLIO_DATA = {
   projects: [
     {
       title: "Hotel Management System",
+      category: "Hospitality & POS",
       description:
         "A comprehensive system for managing bookings, guest records, and room inventory, featuring real-time availability tracking and integrated payment processing.",
       tags: ["React", "Node.js", "MongoDB", "Paystack"],
-      image:
-        "https://v0-felix-akabati-portfolio.vercel.app/images/hotel-management.jpg",
+      image: "/projects/hotel-management-960.jpg",
+      imageBase: "/projects/hotel-management",
+      width: 960,
+      height: 443,
     },
     {
       title: "School Website and Management System",
+      category: "Education",
       description:
         "An integrated platform for schools featuring a public-facing website and a comprehensive management system for student records, grading, and attendance.",
       tags: ["PHP", "Laravel", "MySQL", "Bootstrap"],
-      image:
-        "https://v0-felix-akabati-portfolio.vercel.app/images/school-website.jpg",
+      image: "/projects/school-website-960.jpg",
+      imageBase: "/projects/school-website",
+      width: 960,
+      height: 439,
     },
     {
       title: "Restaurant Management System and POS",
+      category: "Hospitality & POS",
       description:
         "Complete restaurant automation system with table reservations, kitchen display integration, inventory control, and robust sales reporting.",
       tags: ["Electron", "React", "SQLite", "Thermal Printing"],
-      image:
-        "https://v0-felix-akabati-portfolio.vercel.app/images/restaurant-pos.jpg",
+      image: "/projects/restaurant-pos-960.jpg",
+      imageBase: "/projects/restaurant-pos",
+      width: 960,
+      height: 442,
     },
     {
       title: "Optical Service and Booking System",
+      category: "Healthcare",
       description:
         "A specialized booking and management system for optical clinics, facilitating appointment scheduling, patient records management, and prescription tracking.",
       tags: ["React", "Node.js", "MongoDB", "Tailwind CSS"],
-      image:
-        "https://v0-felix-akabati-portfolio.vercel.app/images/optical-service.jpg",
+      image: "/projects/optical-service-960.jpg",
+      imageBase: "/projects/optical-service",
+      width: 960,
+      height: 434,
     },
   ],
   experience: [
@@ -671,7 +683,7 @@ export const PORTFOLIO_DATA = {
     {
       company: "Freelance",
       role: "Full Stack Developer",
-      period: "2023 - PRESENT",
+      period: "2023 - Present",
       description:
         "Building custom web applications for various clients using React, Node.js, and modern web technologies.",
     },
