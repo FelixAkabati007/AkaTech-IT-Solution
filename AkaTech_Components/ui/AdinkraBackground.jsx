@@ -61,6 +61,12 @@ export const AdinkraBackground = ({ seedKey = "landing" }) => {
             y: Math.round(y - size / 2),
             rotation: Math.round((Math.random() * 52 - 26) * 10) / 10,
             opacity: Number((0.14 + Math.random() * 0.1).toFixed(2)),
+            duration: Number((15 + Math.random() * 11).toFixed(1)),
+            delay: Number((-Math.random() * 18).toFixed(1)),
+            dx1: Math.round((Math.random() * 2 - 1) * 12) || 7,
+            dy1: -Math.round(8 + Math.random() * 10),
+            dx2: Math.round((Math.random() * 2 - 1) * 12) || -6,
+            dy2: Math.round(6 + Math.random() * 9),
           });
         }
       }
@@ -92,6 +98,7 @@ export const AdinkraBackground = ({ seedKey = "landing" }) => {
       {symbols.map((s) => (
         <picture
           key={s.id}
+          className="adinkra-float"
           style={{
             position: "absolute",
             left: `${s.x}px`,
@@ -101,6 +108,12 @@ export const AdinkraBackground = ({ seedKey = "landing" }) => {
             opacity: s.opacity,
             transform: `rotate(${s.rotation}deg)`,
             filter: "drop-shadow(0 3px 8px rgba(130, 92, 24, 0.25))",
+            "--adinkra-duration": `${s.duration}s`,
+            "--adinkra-delay": `${s.delay}s`,
+            "--adinkra-dx-1": `${s.dx1}px`,
+            "--adinkra-dy-1": `${s.dy1}px`,
+            "--adinkra-dx-2": `${s.dx2}px`,
+            "--adinkra-dy-2": `${s.dy2}px`,
           }}
         >
           <source

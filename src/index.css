@@ -302,4 +302,30 @@
     content-visibility: auto;
     contain-intrinsic-size: auto none auto 720px;
   }
+  .adinkra-float {
+    translate: 0px 0px;
+    will-change: translate;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .adinkra-float {
+      animation-name: adinkraFloat;
+      animation-duration: var(--adinkra-duration, 18s);
+      animation-delay: var(--adinkra-delay, 0s);
+      animation-timing-function: ease-in-out;
+      animation-iteration-count: infinite;
+    }
+  }
+}
+
+@keyframes adinkraFloat {
+  0%,
+  100% {
+    translate: 0px 0px;
+  }
+  33% {
+    translate: var(--adinkra-dx-1, 8px) var(--adinkra-dy-1, -12px);
+  }
+  66% {
+    translate: var(--adinkra-dx-2, -7px) var(--adinkra-dy-2, 9px);
+  }
 }

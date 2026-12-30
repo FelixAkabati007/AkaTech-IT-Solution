@@ -54,4 +54,19 @@ describe("AdinkraBackground realistic golden symbols", () => {
     expect(secondKeys.length).toBeGreaterThanOrEqual(8);
     expect(secondKeys).not.toEqual(firstKeys);
   });
+
+  it("applies slow staggered floating animation class and custom drift timing variables", () => {
+    const { container } = render(<AdinkraBackground seedKey="landing" />);
+    const pictures = Array.from(container.querySelectorAll("picture"));
+    expect(pictures.length).toBeGreaterThanOrEqual(8);
+
+    pictures.forEach((pic) => {
+      expect(pic.className).toContain("adinkra-float");
+      const duration = parseFloat(pic.style.getPropertyValue("--adinkra-duration"));
+      expect(duration).toBeGreaterThanOrEqual(15);
+      expect(duration).toBeLessThanOrEqual(26);
+      expect(pic.style.getPropertyValue("--adinkra-dx-1")).toMatch(/^-?\d+px$/);
+      expect(pic.style.getPropertyValue("--adinkra-dy-1")).toMatch(/^-?\d+px$/);
+    });
+  });
 });
