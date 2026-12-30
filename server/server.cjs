@@ -16,8 +16,16 @@ const xss = require("xss");
 const crypto = require("crypto");
 const { OAuth2Client } = require("google-auth-library");
 const dal = require("./dal.cjs");
-const { hasDatabaseUrl, dbDriver } = require("./db/index.cjs");
-const { apiVersioningMiddleware } = require("./apiVersioning.cjs");
+const {
+  hasDatabaseUrl,
+  dbDriver,
+  isPoolerConnection,
+  hasReadReplica,
+} = require("./db/index.cjs");
+const {
+  apiVersioningMiddleware,
+  versionedHandler,
+} = require("./apiVersioning.cjs");
 const {
   sendEmail,
   sendLoginNotification,
@@ -183,25 +191,87 @@ app.use((req, res, next) => {
 });
 
 // API Version Discovery (supports v1, v2, v3, v4 ... up to v∞)
-app.get("/api/versions", (req, res) => {
-  res.json({
-    version: req.apiVersion || "v1",
-    versionNumber: req.apiVersionNumber || "1",
-    explicitlyVersioned: Boolean(req.isExplicitlyVersioned),
-    versioningModel: "infinite-positive-integer",
-    supportedRange: "v1..v∞",
-    pattern: "/api/v{N}/<endpoint> (N >= 1)",
-    examples: ["/api/v1/health/db", "/api/v2/health/db", "/api/v3/health/db", "/api/v4/health/db"],
-    headers: {
-      request: ["X-API-Version", "Accept-Version"],
-      response: ["X-API-Version", "X-API-Supported-Versions"],
+app.get(
+  "/api/versions",
+  versionedHandler(
+    {
+      v1: (req, res) => {
+        res.json({
+          version: req.apiVersion || "v1",
+          versionNumber: req.apiVersionNumber || "1",
+          explicitlyVersioned: Boolean(req.isExplicitlyVersioned),
+          versioningModel: "infinite-positive-integer",
+          supportedRange: "v1..v∞",
+          pattern: "/api/v{N}/<endpoint> (N >= 1)",
+          examples: ["/api/v1/health/db", "/api/v2/health/db", "/api/v3/health/db", "/api/v4/health/db"],
+          headers: {
+            request: ["X-API-Version", "Accept-Version"],
+            response: ["X-API-Version", "X-API-Supported-Versions"],
+          },
+        });
+      },
+      v2: (req, res) => {
+        res.json({
+          version: req.apiVersion || "v2",
+          versionNumber: req.apiVersionNumber || "2",
+          explicitlyVersioned: Boolean(req.isExplicitlyVersioned),
+          versioningModel: "infinite-positive-integer",
+          contractPolicy: "additive-evolution",
+          supportedRange: "v1..v∞",
+          pattern: "/api/v{N}/<endpoint> (N >= 1)",
+          examples: ["/api/v1/health/db", "/api/v2/health/db", "/api/v3/health/db", "/api/v4/health/db"],
+          topology: {
+            driver: dbDriver,
+            pooler: isPoolerConnection,
+            readReplica: hasReadReplica,
+          },
+          headers: {
+            request: ["X-API-Version", "Accept-Version"],
+            response: ["X-API-Version", "X-API-Supported-Versions"],
+          },
+        });
+      },
     },
-  });
-});
+    (req, res) => res.json({ version: req.apiVersion || "v1" }),
+  ),
+);
 
-// Health Check
+// Health & Neon Warm-Ping Endpoints
 app.get("/api/health", (req, res) => res.sendStatus(200));
 app.head("/api/health", (req, res) => res.status(200).end());
+app.get("/api/health/warm", async (req, res) => {
+  try {
+    if (
+      process.env.CRON_SECRET &&
+      req.headers["x-vercel-cron"] &&
+      req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`
+    ) {
+      return res.status(401).json({ error: "Unauthorized cron ping" });
+    }
+    const warmResult =
+      typeof dal.warmDatabase === "function"
+        ? await dal.warmDatabase()
+        : await dal.getSystemHealth();
+    const ok = Boolean(warmResult && (warmResult.warmed || warmResult.status === "healthy"));
+    return res.status(ok ? 200 : 503).json({
+      status: ok ? "warm" : "unhealthy",
+      warmed: ok,
+      driver: dbDriver,
+      pooler: isPoolerConnection,
+      readReplica: hasReadReplica,
+      latency: warmResult?.latency ?? null,
+      apiVersion: req.apiVersion || "v1",
+      ...(warmResult?.error ? { error: warmResult.error } : {}),
+    });
+  } catch (error) {
+    return res.status(503).json({
+      status: "unhealthy",
+      warmed: false,
+      error: error.message,
+    });
+  }
+});
+
 app.get("/api/health/db", async (req, res) => {
   try {
     const dbHealth = await dal.getSystemHealth();
@@ -215,14 +285,40 @@ app.get("/api/health/db", async (req, res) => {
         error: dbHealth?.error || "Database not configured",
       });
     }
-    return res.json({
-      status: "healthy",
-      database: "connected",
-      configured: hasDatabaseUrl,
-      driver: dbDriver,
-      jwtConfigured: Boolean(SECRET_KEY),
-      latency: dbHealth.latency,
-    });
+    return versionedHandler(
+      {
+        v1: (r, s) =>
+          s.json({
+            status: "healthy",
+            database: "connected",
+            configured: hasDatabaseUrl,
+            driver: dbDriver,
+            jwtConfigured: Boolean(SECRET_KEY),
+            latency: dbHealth.latency,
+          }),
+        v2: (r, s) =>
+          s.json({
+            status: "healthy",
+            database: "connected",
+            configured: hasDatabaseUrl,
+            driver: dbDriver,
+            pooler: isPoolerConnection,
+            readReplica: hasReadReplica,
+            jwtConfigured: Boolean(SECRET_KEY),
+            latency: dbHealth.latency,
+            apiVersion: r.apiVersion || "v2",
+          }),
+      },
+      (r, s) =>
+        s.json({
+          status: "healthy",
+          database: "connected",
+          configured: hasDatabaseUrl,
+          driver: dbDriver,
+          jwtConfigured: Boolean(SECRET_KEY),
+          latency: dbHealth.latency,
+        }),
+    )(req, res);
   } catch (error) {
     return res.status(503).json({
       status: "unhealthy",

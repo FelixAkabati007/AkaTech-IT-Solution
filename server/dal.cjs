@@ -1,5 +1,6 @@
 const dbModule = require("./db/index.cjs");
 const { db } = dbModule;
+const dbRead = dbModule.dbRead || db;
 const withDbRetry =
   typeof dbModule.withDbRetry === "function"
     ? dbModule.withDbRetry
@@ -130,7 +131,8 @@ const getDashboardStats = async () => {
 };
 
 const getSyncState = async ({ userId, email, role } = {}) => {
-  if (!db) return null;
+  const reader = dbRead || db;
+  if (!reader) return null;
   try {
     const isStaff = isStaffRole(role);
     const normEmail = normalizeEmail(email);
@@ -158,63 +160,73 @@ const getSyncState = async ({ userId, email, role } = {}) => {
     if (userId) notifConds.push(eq(notifications.userId, userId));
     if (isStaff) notifConds.push(eq(notifications.target, "admin"));
 
-    const toMaxMs = (rows) =>
-      rows.reduce((max, r) => {
-        const t = r.updatedAt || r.createdAt;
-        const ms = t ? new Date(t).getTime() : 0;
-        return ms > max ? ms : max;
-      }, 0);
+    const selectStatusAgg = (table, filter) => {
+      const q = reader
+        .select({
+          cnt: sql`COUNT(*)::int`,
+          maxMs: sql`COALESCE(ROUND(EXTRACT(EPOCH FROM MAX(COALESCE(${table.updatedAt}, ${table.createdAt}))) * 1000), 0)::text`,
+          statuses: sql`COALESCE(STRING_AGG(COALESCE(${table.status}, ''), ',' ORDER BY COALESCE(${table.status}, '')), '')`,
+        })
+        .from(table);
+      return filter ? q.where(filter) : q;
+    };
 
-    const [projRows, invRows, subRows, tickRows, notifRows, userRows, msgRows, optRows] =
-      await Promise.all([
-        projectFilter
-          ? db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects).where(projectFilter)
-          : db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects),
-        invoiceFilter
-          ? db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices).where(invoiceFilter)
-          : db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices),
-        subFilter
-          ? db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions).where(subFilter)
-          : db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions),
-        ticketFilter
-          ? db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets).where(ticketFilter)
-          : db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets),
-        db
-          .select()
-          .from(notifications)
-          .where(or(...notifConds))
-          .orderBy(desc(notifications.createdAt))
-          .limit(1),
-        isStaff
-          ? db.select({ updatedAt: users.updatedAt, createdAt: users.createdAt }).from(users)
-          : Promise.resolve([]),
-        isStaff
-          ? db.select({ createdAt: messages.createdAt }).from(messages)
-          : Promise.resolve([]),
-        db
-          .select({ updatedAt: systemSettings.updatedAt })
-          .from(systemSettings)
-          .where(eq(systemSettings.key, "project_options")),
-      ]);
+    const selectTsAgg = (table, tsCol, filter) => {
+      const q = reader
+        .select({
+          cnt: sql`COUNT(*)::int`,
+          maxMs: sql`COALESCE(ROUND(EXTRACT(EPOCH FROM MAX(${tsCol})) * 1000), 0)::text`,
+        })
+        .from(table);
+      return filter ? q.where(filter) : q;
+    };
+
+    const [projAgg, invAgg, subAgg, tickAgg, notifRows, userAgg, msgAgg, optAgg] =
+      await withDbRetry(() =>
+        Promise.all([
+          selectStatusAgg(projects, projectFilter),
+          selectStatusAgg(invoices, invoiceFilter),
+          selectStatusAgg(subscriptions, subFilter),
+          selectStatusAgg(tickets, ticketFilter),
+          reader
+            .select()
+            .from(notifications)
+            .where(or(...notifConds))
+            .orderBy(desc(notifications.createdAt))
+            .limit(1),
+          isStaff
+            ? selectTsAgg(users, sql`COALESCE(${users.updatedAt}, ${users.createdAt})`)
+            : Promise.resolve([{ cnt: 0, maxMs: "0" }]),
+          isStaff
+            ? selectTsAgg(messages, messages.createdAt)
+            : Promise.resolve([{ cnt: 0, maxMs: "0" }]),
+          selectTsAgg(systemSettings, systemSettings.updatedAt, eq(systemSettings.key, "project_options")),
+        ])
+      );
 
     const latestNotification = notifRows[0] || null;
     const notifSig = latestNotification
       ? `${latestNotification.id}:${new Date(latestNotification.createdAt || 0).getTime()}`
       : "none";
 
-    const sigPart = (rows) => {
-      const statuses = rows.map((r) => String(r.status || "")).sort().join(",");
-      return `${rows.length}:${toMaxMs(rows)}:${statuses}`;
+    const sigStatus = (rows) => {
+      const row = rows?.[0] || {};
+      return `${Number(row.cnt || 0)}:${row.maxMs || "0"}:${row.statuses || ""}`;
+    };
+
+    const sigSimple = (rows) => {
+      const row = rows?.[0] || {};
+      return `${Number(row.cnt || 0)}:${row.maxMs || "0"}`;
     };
 
     const parts = {
-      projects: sigPart(projRows),
-      invoices: sigPart(invRows),
-      subscriptions: sigPart(subRows),
-      tickets: sigPart(tickRows),
-      users: `${userRows.length}:${toMaxMs(userRows)}`,
-      messages: `${msgRows.length}:${toMaxMs(msgRows)}`,
-      options: `${optRows.length}:${toMaxMs(optRows)}`,
+      projects: sigStatus(projAgg),
+      invoices: sigStatus(invAgg),
+      subscriptions: sigStatus(subAgg),
+      tickets: sigStatus(tickAgg),
+      users: sigSimple(userAgg),
+      messages: sigSimple(msgAgg),
+      options: sigSimple(optAgg),
     };
 
     const version = `p(${parts.projects})|i(${parts.invoices})|s(${parts.subscriptions})|t(${parts.tickets})|u(${parts.users})|m(${parts.messages})|o(${parts.options})|n(${notifSig})`;
@@ -786,6 +798,28 @@ module.exports = {
         status: "unhealthy",
         error: error.message,
         dbUsage: 0,
+      };
+    }
+  },
+
+  warmDatabase: async () => {
+    if (!db) return { status: "unconfigured", warmed: false };
+    try {
+      const start = Date.now();
+      await withDbRetry(() => db.execute(sql`SELECT 1`), {
+        maxRetries: 2,
+        baseDelayMs: 150,
+      });
+      return {
+        status: "warm",
+        warmed: true,
+        latency: Date.now() - start,
+      };
+    } catch (error) {
+      return {
+        status: "unavailable",
+        warmed: false,
+        error: error.message,
       };
     }
   },

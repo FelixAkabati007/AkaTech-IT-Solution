@@ -78,26 +78,37 @@ const createRetryingNeonSql = (rawSql) => {
   return wrapped;
 };
 
+const readConnectionString =
+  process.env.DATABASE_READ_URL ||
+  process.env.POSTGRES_READ_URL ||
+  "";
+
+const createDbClient = (connStr) => {
+  if (!connStr) return null;
+  if (isServerless) {
+    const rawSql = neon(connStr);
+    const sql = createRetryingNeonSql(rawSql);
+    return drizzleNeon(sql, { schema });
+  }
+  const pool = new Pool({
+    connectionString: connStr,
+    ssl: { rejectUnauthorized: false }, // Required for Neon
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 30000, // Handles Neon compute wakeups
+  });
+  pool.on("error", (err) => {
+    console.error("Neon/Postgres idle pool error:", err?.message || err);
+  });
+  return drizzle(pool, { schema });
+};
+
 let db;
+let dbRead;
 
 if (connectionString) {
-  if (isServerless) {
-    const rawSql = neon(connectionString);
-    const sql = createRetryingNeonSql(rawSql);
-    db = drizzleNeon(sql, { schema });
-  } else {
-    const pool = new Pool({
-      connectionString,
-      ssl: { rejectUnauthorized: false }, // Required for Neon
-      max: 10,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 30000, // Handles Neon compute wakeups
-    });
-    pool.on("error", (err) => {
-      console.error("Neon/Postgres idle pool error:", err?.message || err);
-    });
-    db = drizzle(pool, { schema });
-  }
+  db = createDbClient(connectionString);
+  dbRead = readConnectionString ? createDbClient(readConnectionString) : db;
 } else {
   console.warn(
     "DATABASE_URL (or POSTGRES_URL) is not set. Database features will fail."
@@ -106,7 +117,10 @@ if (connectionString) {
 
 module.exports = {
   db,
+  dbRead: dbRead || db,
   hasDatabaseUrl: Boolean(connectionString),
+  hasReadReplica: Boolean(readConnectionString),
+  isPoolerConnection: Boolean(connectionString && /-pooler\./i.test(connectionString)),
   dbDriver: isServerless ? "neon-http" : "pg-pool",
   isTransientDbError,
   withDbRetry,

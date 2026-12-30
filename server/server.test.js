@@ -470,6 +470,11 @@ beforeAll(async () => {
       dbSize: "8 MB",
       dbUsage: 2,
     })),
+    warmDatabase: vi.fn(async () => ({
+      status: "warm",
+      warmed: true,
+      latency: 3,
+    })),
     upsertSignupProgress: vi.fn(async (email, data, status = "draft") => {
       const record = {
         email,
@@ -1757,6 +1762,89 @@ describe("Cross-Role RBAC & Workflow API", () => {
       );
       expect(result).toBe("recovered");
       expect(attempts).toBe(3);
+    });
+
+    it("supports Neon warm-ping on /api/health/warm and additive v2+ contract evolution via versionedHandler", async () => {
+      const warmV1 = await api("/api/health/warm");
+      expect(warmV1.status).toBe(200);
+      expect(warmV1.data).toMatchObject({ status: "warm", warmed: true, latency: 3 });
+
+      const warmV4 = await api("/api/v4/health/warm");
+      expect(warmV4.status).toBe(200);
+      expect(warmV4.data.apiVersion).toBe("v4");
+
+      const healthV1 = await api("/api/v1/health/db");
+      expect(healthV1.status).toBe(200);
+      expect(healthV1.data.pooler).toBeUndefined();
+
+      const healthV3 = await api("/api/v3/health/db");
+      expect(healthV3.status).toBe(200);
+      expect(healthV3.data.apiVersion).toBe("v3");
+      expect(typeof healthV3.data.pooler).toBe("boolean");
+      expect(typeof healthV3.data.readReplica).toBe("boolean");
+
+      const versionsV2 = await api("/api/v2/versions");
+      expect(versionsV2.status).toBe(200);
+      expect(versionsV2.data.contractPolicy).toBe("additive-evolution");
+      expect(versionsV2.data.topology).toBeDefined();
+    });
+
+    it("computes getSyncState via aggregate SQL without full-table row scans", async () => {
+      const dbIdxPath = require.resolve("./db/index.cjs");
+      const dalRealPath = require.resolve("./dal.cjs");
+      const prevDbModule = require.cache[dbIdxPath]?.exports;
+      const prevDalModule = require.cache[dalRealPath];
+
+      const makeChain = (rows) => {
+        const chain = Promise.resolve(rows);
+        chain.where = () => chain;
+        chain.orderBy = () => chain;
+        chain.limit = () => chain;
+        return chain;
+      };
+
+      let callCount = 0;
+      const mockAggResponses = [
+        [{ cnt: 2, maxMs: "1767000001000", statuses: "in-progress,pending" }],
+        [{ cnt: 1, maxMs: "1767000002000", statuses: "unpaid" }],
+        [{ cnt: 1, maxMs: "1767000003000", statuses: "active" }],
+        [{ cnt: 0, maxMs: "0", statuses: "" }],
+        [{ id: "notif-99", createdAt: new Date(1767000004000), title: "Sync" }],
+        [{ cnt: 3, maxMs: "1767000005000" }],
+        [{ cnt: 4, maxMs: "1767000006000" }],
+        [{ cnt: 1, maxMs: "1767000007000" }],
+      ];
+
+      const fakeReader = {
+        select: () => ({
+          from: () => makeChain(mockAggResponses[callCount++] || []),
+        }),
+      };
+
+      try {
+        delete require.cache[dalRealPath];
+        require.cache[dbIdxPath].exports = {
+          db: fakeReader,
+          dbRead: fakeReader,
+          withDbRetry: (fn) => fn(),
+        };
+        const freshDal = require("./dal.cjs");
+        const state = await freshDal.getSyncState({
+          userId: "admin-1",
+          email: "admin@akatech.com",
+          role: "admin",
+        });
+
+        expect(callCount).toBe(8);
+        expect(state.parts.projects).toBe("2:1767000001000:in-progress,pending");
+        expect(state.parts.invoices).toBe("1:1767000002000:unpaid");
+        expect(state.parts.users).toBe("3:1767000005000");
+        expect(state.version).toContain("n(notif-99:1767000004000)");
+      } finally {
+        if (prevDbModule) require.cache[dbIdxPath].exports = prevDbModule;
+        if (prevDalModule) require.cache[dalRealPath] = prevDalModule;
+        else delete require.cache[dalRealPath];
+      }
     });
   });
 });
