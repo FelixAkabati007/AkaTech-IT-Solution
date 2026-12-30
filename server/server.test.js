@@ -1846,5 +1846,91 @@ describe("Cross-Role RBAC & Workflow API", () => {
         else delete require.cache[dalRealPath];
       }
     });
+
+    it("executes full authenticated end-to-end billing & projects workflow across v1 and v2+ contracts", async () => {
+      // 1. Auth session & profile v2+ capabilities vs v1 baseline
+      const sessV1 = await api("/api/v1/auth/session", { role: "client" });
+      expect(sessV1.status).toBe(200);
+      expect(sessV1.data.authenticated).toBe(true);
+      expect(sessV1.data.capabilities).toBeUndefined();
+
+      const sessV2 = await api("/api/v2/auth/session", { role: "client" });
+      expect(sessV2.status).toBe(200);
+      expect(sessV2.data.apiVersion).toBe("v2");
+      expect(sessV2.data.capabilities).toMatchObject({
+        isStaff: false,
+        isAdmin: false,
+        isFinance: false,
+      });
+
+      const meV3 = await api("/api/v3/auth/me", { role: "admin" });
+      expect(meV3.status).toBe(200);
+      expect(meV3.data.apiVersion).toBe("v3");
+      expect(meV3.data.capabilities).toMatchObject({
+        isStaff: true,
+        isAdmin: true,
+        isFinance: true,
+      });
+
+      // 2. Client requests priced invoice via v2, checks v1 vs v4 array enrichment
+      const reqInv = await api("/api/v2/invoices/request", {
+        method: "POST",
+        role: "client",
+        body: {
+          subject: "Invoice Request",
+          message: "[Project Type: Restaurant Management System]\n\nReady to pay",
+        },
+      });
+      expect(reqInv.status).toBe(201);
+      const createdId = reqInv.data.invoice.id;
+      expect(reqInv.data.invoice.amount).toBe("8500");
+
+      const clientInvsV1 = await api("/api/v1/client/invoices", { role: "client" });
+      expect(clientInvsV1.status).toBe(200);
+      expect(clientInvsV1.headers.get("x-api-contract")).toBeNull();
+
+      const clientInvsV4 = await api("/api/v4/client/invoices", { role: "client" });
+      expect(clientInvsV4.status).toBe(200);
+      expect(clientInvsV4.headers.get("x-api-contract")).toBe("v2-enriched-array");
+      expect(Number(clientInvsV4.headers.get("x-total-count"))).toBeGreaterThanOrEqual(2);
+      const createdV4 = clientInvsV4.data.find((inv) => inv.id === createdId);
+      expect(createdV4).toMatchObject({
+        amountNumeric: 8500,
+        normalizedStatus: "requested",
+        apiVersion: "v4",
+      });
+
+      const clientProjsV4 = await api("/api/v4/client/projects", { role: "client" });
+      expect(clientProjsV4.status).toBe(200);
+      expect(clientProjsV4.headers.get("x-api-contract")).toBe("v2-enriched-array");
+      expect(clientProjsV4.data[0].apiVersion).toBe("v4");
+
+      // 3. Admin reads v2+ admin invoices & stats
+      const adminInvsV2 = await api("/api/v2/admin/invoices", { role: "admin" });
+      expect(adminInvsV2.status).toBe(200);
+      expect(adminInvsV2.headers.get("x-api-contract")).toBe("v2-enriched-array");
+
+      const statsV2 = await api("/api/v2/admin/stats", { role: "admin" });
+      expect(statsV2.status).toBe(200);
+      expect(statsV2.data.apiVersion).toBe("v2");
+      expect(statsV2.data.topology).toBeDefined();
+
+      // 4. Client submits 11-digit MoMo payment via v3 -> Pending Verification -> Admin confirms via v4
+      const payV3 = await api(`/api/v3/client/invoices/${createdId}/pay`, {
+        method: "POST",
+        role: "client",
+        body: { method: "momo", reference: "51827593019" },
+      });
+      expect(payV3.status).toBe(200);
+      expect(payV3.data.invoice.status).toBe("Pending Verification");
+
+      const confirmV4 = await api(`/api/v4/admin/invoices/${createdId}`, {
+        method: "PATCH",
+        role: "admin",
+        body: { status: "Paid" },
+      });
+      expect(confirmV4.status).toBe(200);
+      expect(confirmV4.data.status).toBe("Paid");
+    });
   });
 });

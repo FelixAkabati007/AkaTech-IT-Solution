@@ -1,0 +1,19 @@
+name: Neon Keep-Warm Ping
+
+on:
+  schedule:
+    # Keep Neon serverless compute warm around the 5-minute auto-suspend window
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  warm-ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Ping /api/health/warm on Vercel
+        run: |
+          BODY=$(curl -fsS --retry 2 --retry-delay 2 "https://akatechcompany.vercel.app/api/health/warm")
+          echo "$BODY"
+          echo "$BODY" | jq -e '.warmed == true' > /dev/null

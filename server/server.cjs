@@ -1400,8 +1400,29 @@ app.post("/api/auth/change-password", authenticateToken, async (req, res) => {
 
 // 0.1 Get Current Session (Anonymous-safe check returning 200 without 401 console errors)
 app.get("/api/auth/session", async (req, res) => {
+  const sendSession = (payload) =>
+    versionedHandler(
+      {
+        v1: (r, s) => s.json(payload),
+        v2: (r, s) =>
+          s.json({
+            ...payload,
+            apiVersion: r.apiVersion || "v2",
+            capabilities: payload.user
+              ? {
+                  isStaff: isStaffRole(payload.user.role),
+                  isAdmin: isAdminRole(payload.user.role),
+                  isFinance: isFinanceRole(payload.user.role),
+                  isProjectManager: isProjectManagerRole(payload.user.role),
+                }
+              : null,
+          }),
+      },
+      (r, s) => s.json(payload),
+    )(req, res);
+
   if (!SECRET_KEY) {
-    return res.json({ authenticated: false, user: null });
+    return sendSession({ authenticated: false, user: null });
   }
 
   const token =
@@ -1410,7 +1431,7 @@ app.get("/api/auth/session", async (req, res) => {
       req.headers["authorization"].split(" ")[1]);
 
   if (!token) {
-    return res.json({ authenticated: false, user: null });
+    return sendSession({ authenticated: false, user: null });
   }
 
   try {
@@ -1418,17 +1439,17 @@ app.get("/api/auth/session", async (req, res) => {
     const user = await dal.getUserById(decoded.id);
     if (!user) {
       clearAuthCookie(res);
-      return res.json({ authenticated: false, user: null });
+      return sendSession({ authenticated: false, user: null });
     }
     const { passwordHash, ...safeUser } = user;
-    return res.json({
+    return sendSession({
       authenticated: true,
       user: { ...safeUser, hasPassword: !!passwordHash },
     });
   } catch (err) {
     if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
       clearAuthCookie(res);
-      return res.json({ authenticated: false, user: null });
+      return sendSession({ authenticated: false, user: null });
     }
     console.error("Session Check Error:", err);
     return res.status(500).json({ error: "Internal Server Error" });
@@ -1443,7 +1464,24 @@ app.get("/api/auth/me", authenticateToken, async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
     const { passwordHash, ...safeUser } = user;
-    res.json({ user: { ...safeUser, hasPassword: !!passwordHash } });
+    const baseUser = { ...safeUser, hasPassword: !!passwordHash };
+    return versionedHandler(
+      {
+        v1: (r, s) => s.json({ user: baseUser }),
+        v2: (r, s) =>
+          s.json({
+            user: baseUser,
+            apiVersion: r.apiVersion || "v2",
+            capabilities: {
+              isStaff: isStaffRole(baseUser.role),
+              isAdmin: isAdminRole(baseUser.role),
+              isFinance: isFinanceRole(baseUser.role),
+              isProjectManager: isProjectManagerRole(baseUser.role),
+            },
+          }),
+      },
+      (r, s) => s.json({ user: baseUser }),
+    )(req, res);
   } catch (error) {
     console.error("Get Current User Error:", error);
     res.status(500).json({ error: "Failed to load user profile." });
@@ -2489,11 +2527,28 @@ app.post("/api/signup/complete", async (req, res) => {
 app.get("/api/client/invoices", authenticateToken, async (req, res) => {
   try {
     const invoices = await dal.getInvoicesByUserId(req.user.id);
-    const decryptedInvoices = invoices.map((inv) => ({
+    const decryptedInvoices = (invoices || []).map((inv) => ({
       ...inv,
       description: inv.description ? decrypt(inv.description) : "",
     }));
-    res.json(decryptedInvoices);
+    return versionedHandler(
+      {
+        v1: (r, s) => s.json(decryptedInvoices),
+        v2: (r, s) => {
+          s.setHeader("X-Total-Count", String(decryptedInvoices.length));
+          s.setHeader("X-API-Contract", "v2-enriched-array");
+          return s.json(
+            decryptedInvoices.map((inv) => ({
+              ...inv,
+              amountNumeric: parseFloat(inv.amount || 0) || 0,
+              normalizedStatus: String(inv.status || "unpaid").trim().toLowerCase(),
+              apiVersion: r.apiVersion || "v2",
+            })),
+          );
+        },
+      },
+      (r, s) => s.json(decryptedInvoices),
+    )(req, res);
   } catch (error) {
     console.error("Get Invoices Error:", error);
     res.status(500).json({ error: "Failed to fetch invoices." });
@@ -2756,7 +2811,7 @@ app.get(
       const userMap = new Map(
         (users || []).map((u) => [u.id, { name: u.name, email: u.email }]),
       );
-      const decryptedInvoices = invoices.map((inv) => {
+      const decryptedInvoices = (invoices || []).map((inv) => {
         const owner = inv.userId ? userMap.get(inv.userId) : null;
         return {
           ...inv,
@@ -2765,7 +2820,24 @@ app.get(
           description: inv.description ? decrypt(inv.description) : "",
         };
       });
-      res.json(decryptedInvoices);
+      return versionedHandler(
+        {
+          v1: (r, s) => s.json(decryptedInvoices),
+          v2: (r, s) => {
+            s.setHeader("X-Total-Count", String(decryptedInvoices.length));
+            s.setHeader("X-API-Contract", "v2-enriched-array");
+            return s.json(
+              decryptedInvoices.map((inv) => ({
+                ...inv,
+                amountNumeric: parseFloat(inv.amount || 0) || 0,
+                normalizedStatus: String(inv.status || "unpaid").trim().toLowerCase(),
+                apiVersion: r.apiVersion || "v2",
+              })),
+            );
+          },
+        },
+        (r, s) => s.json(decryptedInvoices),
+      )(req, res);
     } catch (error) {
       console.error("Get Admin Invoices Error:", error);
       res.status(500).json({ error: "Failed to fetch invoices." });
@@ -3018,7 +3090,22 @@ app.get(
   async (req, res) => {
     try {
       const stats = await dal.getDashboardStats();
-      res.json(stats);
+      return versionedHandler(
+        {
+          v1: (r, s) => s.json(stats),
+          v2: (r, s) =>
+            s.json({
+              ...stats,
+              apiVersion: r.apiVersion || "v2",
+              topology: {
+                driver: dbDriver,
+                pooler: isPoolerConnection,
+                readReplica: hasReadReplica,
+              },
+            }),
+        },
+        (r, s) => s.json(stats),
+      )(req, res);
     } catch (error) {
       console.error("Dashboard Stats Error:", error);
       res.status(500).json({ error: "Failed to fetch dashboard stats" });
@@ -3175,7 +3262,23 @@ app.get("/api/client/projects", authenticateToken, async (req, res) => {
       notes: p.notes ? decrypt(p.notes) : "",
     }));
 
-    res.json(userProjects);
+    return versionedHandler(
+      {
+        v1: (r, s) => s.json(userProjects),
+        v2: (r, s) => {
+          s.setHeader("X-Total-Count", String(userProjects.length));
+          s.setHeader("X-API-Contract", "v2-enriched-array");
+          return s.json(
+            userProjects.map((p) => ({
+              ...p,
+              normalizedStatus: String(p.status || "pending").trim().toLowerCase(),
+              apiVersion: r.apiVersion || "v2",
+            })),
+          );
+        },
+      },
+      (r, s) => s.json(userProjects),
+    )(req, res);
   } catch (error) {
     console.error("Get Client Projects Error:", error);
     res.status(500).json({ error: "Failed to fetch client projects." });
