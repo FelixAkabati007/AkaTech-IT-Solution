@@ -42,7 +42,19 @@ export const FloatingAssistant = () => {
 
   React.useEffect(() => {
     const checkEnvironment = () => {
-      // Check WebGL support
+      const userAgent =
+        navigator.userAgent || navigator.vendor || window.opera || "";
+      // Strict mobile check to avoid false positives on desktops
+      const isMobileUA =
+        /android|ipad|iphone|ipod|blackberry|iemobile|opera mini/i.test(
+          userAgent.toLowerCase()
+        );
+      const isSmallScreen = window.innerWidth < 768;
+
+      const newIsMobile = isMobileUA || isSmallScreen;
+      setIsMobile(newIsMobile);
+
+      // Check WebGL support only for desktop 3D robot rendering
       try {
         const canvas = document.createElement("canvas");
         const hasWebGL = !!(
@@ -58,20 +70,7 @@ export const FloatingAssistant = () => {
         return;
       }
 
-      const userAgent =
-        navigator.userAgent || navigator.vendor || window.opera || "";
-      // Strict mobile check to avoid false positives on desktops
-      const isMobileUA =
-        /android|ipad|iphone|ipod|blackberry|iemobile|opera mini/i.test(
-          userAgent.toLowerCase()
-        );
-      const isSmallScreen = window.innerWidth < 768;
-
-      const newIsMobile = isMobileUA || isSmallScreen;
-      setIsMobile(newIsMobile);
-
-      // Reset error state when switching to desktop to allow retry if WebGL is present
-      if (!newIsMobile && !hasError) {
+      if (!newIsMobile) {
         setHasError(false);
       }
     };
@@ -101,6 +100,28 @@ export const FloatingAssistant = () => {
     </div>
   );
 
+  const mobileWhatsappIcon = (
+    <picture
+      data-testid="mobile-whatsapp-icon"
+      className="w-full h-full flex items-center justify-center drop-shadow-[0_8px_18px_rgba(0,0,0,0.28)]"
+    >
+      <source
+        type="image/webp"
+        srcSet="/whatsapp-icon.webp 1x, /whatsapp-icon-2x.webp 2x"
+      />
+      <img
+        src="/whatsapp-icon.png"
+        srcSet="/whatsapp-icon.png 1x, /whatsapp-icon-2x.png 2x"
+        alt="WhatsApp"
+        width="64"
+        height="64"
+        decoding="async"
+        draggable={false}
+        className="w-full h-full object-contain"
+      />
+    </picture>
+  );
+
   return (
     <div className="fixed bottom-5 right-5 z-[70] flex items-center justify-center">
       <AnimatePresence>
@@ -125,13 +146,24 @@ export const FloatingAssistant = () => {
         whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.94 }}
         transition={{ duration: 0.2, ease: "easeOut" }}
-        className="relative w-16 h-16 md:w-20 md:h-20 rounded-full bg-white dark:bg-gray-800 shadow-2xl border-2 border-akatech-gold/20 overflow-hidden cursor-pointer group"
-        aria-label="Chat with our AI Assistant on WhatsApp"
+        className={`relative w-16 h-16 md:w-20 md:h-20 cursor-pointer group ${
+          isMobile
+            ? "bg-transparent border-0 shadow-none p-0 flex items-center justify-center"
+            : "rounded-full bg-white dark:bg-gray-800 shadow-2xl border-2 border-akatech-gold/20 overflow-hidden"
+        }`}
+        aria-label={
+          isMobile
+            ? "Chat with us on WhatsApp"
+            : "Chat with our AI Assistant on WhatsApp"
+        }
       >
-        <div className="absolute inset-0 bg-gradient-to-tr from-akatech-gold/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+        {!isMobile && (
+          <div className="absolute inset-0 bg-gradient-to-tr from-akatech-gold/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+        )}
 
-        {/* Spline Viewer deferred until hover/focus so 4MB 3D physics runtime does not block initial page load */}
-        {!enable3D || hasError || isMobile || !online ? (
+        {isMobile ? (
+          mobileWhatsappIcon
+        ) : !enable3D || hasError || !online ? (
           fallbackBotIcon
         ) : (
           <div className="relative w-full h-full">
