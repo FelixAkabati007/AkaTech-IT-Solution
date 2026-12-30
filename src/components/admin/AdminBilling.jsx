@@ -19,6 +19,8 @@ export const AdminBilling = () => {
     dueDate: "",
     status: "Sent",
     description: "", // Added description
+    paymentMethod: "",
+    momoReference: "",
   });
   const [projects, setProjects] = useState([]);
   const [clients, setClients] = useState([]);
@@ -150,6 +152,8 @@ export const AdminBilling = () => {
       dueDate: "",
       status: "Sent",
       description: "",
+      paymentMethod: "",
+      momoReference: "",
     });
     setIsEditMode(false);
     setEditingId(null);
@@ -180,11 +184,39 @@ export const AdminBilling = () => {
       }`;
     }
 
+    let cleanedMomo = "";
+    if (newInvoice.status === "Paid" && newInvoice.paymentMethod === "momo") {
+      cleanedMomo = String(newInvoice.momoReference || "")
+        .trim()
+        .replace(/\s+/g, "");
+      if (!/^\d{11}$/.test(cleanedMomo)) {
+        addToast(
+          "Please enter a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+          "error"
+        );
+        return;
+      }
+      if (!finalDescription?.includes(cleanedMomo)) {
+        const refLine = `Paid via MOMO. Ref: ${cleanedMomo}`;
+        finalDescription = finalDescription
+          ? `${finalDescription}\n${refLine}`
+          : refLine;
+      }
+    }
+
     const payload = {
       ...newInvoice,
       userId: finalUserId || undefined,
       projectId: finalProjectId,
       description: finalDescription,
+      paymentMethod:
+        newInvoice.status === "Paid" && newInvoice.paymentMethod
+          ? newInvoice.paymentMethod
+          : undefined,
+      momoReference:
+        newInvoice.status === "Paid" && newInvoice.paymentMethod === "momo"
+          ? cleanedMomo
+          : undefined,
     };
 
     try {
@@ -261,13 +293,17 @@ export const AdminBilling = () => {
   };
 
   const handleEditClick = (invoice) => {
+    const desc = invoice.description || "";
+    const momoMatch = desc.match(/Paid via MOMO\.\s*Ref:\s*(\d{11})/i);
     setNewInvoice({
       projectId: invoice.projectId || "",
       userId: invoice.userId || "",
       amount: invoice.amount ?? "",
       dueDate: invoice.rawDueDate || "",
       status: invoice.status || "Sent",
-      description: invoice.description || "",
+      description: desc,
+      paymentMethod: momoMatch ? "momo" : "",
+      momoReference: momoMatch ? momoMatch[1] : "",
     });
     setEditingId(invoice.uuid || invoice.id);
     setIsEditMode(true);
@@ -496,7 +532,17 @@ export const AdminBilling = () => {
                   className="hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
                 >
                   <td className="px-6 py-4 font-mono text-gray-600 dark:text-gray-300">
-                    {invoice.id}
+                    <div>{invoice.id}</div>
+                    {(() => {
+                      const refMatch = invoice.description?.match(
+                        /Ref:\s*([A-Za-z0-9-]+)/i
+                      );
+                      return refMatch ? (
+                        <div className="text-[11px] font-sans text-gray-500 dark:text-gray-400 mt-0.5">
+                          Ref: {refMatch[1]}
+                        </div>
+                      ) : null;
+                    })()}
                   </td>
                   <td className="px-6 py-4 text-gray-700 dark:text-gray-300">
                     <div className="font-medium text-gray-900 dark:text-white">
@@ -809,6 +855,72 @@ export const AdminBilling = () => {
                   <option value="Cancelled">Cancelled</option>
                 </select>
               </div>
+
+              {newInvoice.status === "Paid" && (
+                <div className="space-y-4 p-4 rounded-xl bg-amber-50/60 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/40">
+                  <div>
+                    <label
+                      htmlFor="adminPaymentMethod"
+                      className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                    >
+                      Payment Method
+                    </label>
+                    <select
+                      id="adminPaymentMethod"
+                      className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none"
+                      value={newInvoice.paymentMethod || ""}
+                      onChange={(e) =>
+                        setNewInvoice({
+                          ...newInvoice,
+                          paymentMethod: e.target.value,
+                          momoReference:
+                            e.target.value === "momo"
+                              ? newInvoice.momoReference || ""
+                              : "",
+                        })
+                      }
+                    >
+                      <option value="">General / Already Recorded</option>
+                      <option value="momo">
+                        MTN Mobile Money (11-digit Transaction ID)
+                      </option>
+                      <option value="bank">Bank Transfer</option>
+                      <option value="card">Card</option>
+                    </select>
+                  </div>
+
+                  {newInvoice.paymentMethod === "momo" && (
+                    <div>
+                      <label
+                        htmlFor="adminMomoReference"
+                        className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                      >
+                        MTN MoMo Transaction ID / Reference (11 Digits)
+                      </label>
+                      <input
+                        id="adminMomoReference"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={11}
+                        pattern="\d{11}"
+                        required
+                        className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-white/5 text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none font-mono"
+                        value={newInvoice.momoReference || ""}
+                        onChange={(e) =>
+                          setNewInvoice({
+                            ...newInvoice,
+                            momoReference: e.target.value,
+                          })
+                        }
+                        placeholder="Enter 11-digit Transaction ID (e.g. 41827593012)"
+                      />
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        MTN Mobile Money Transaction IDs are 11 digits (not 10).
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Description / Request Details Field */}
               <div>

@@ -400,4 +400,67 @@ describe("ClientBilling", () => {
       })
     );
   });
+
+  it("enforces 11-digit MTN MoMo Transaction ID / Reference (rejects 10 digits)", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, options) => {
+      if (url.includes("/pay")) {
+        const body = JSON.parse(options.body);
+        return Promise.resolve({
+          ok: true,
+          headers: { get: () => "application/json" },
+          json: () =>
+            Promise.resolve({
+              invoice: {
+                ...mockInvoices[0],
+                status: "paid",
+                description: `Paid via MOMO. Ref: ${body.reference}`,
+              },
+            }),
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    render(<ClientBilling user={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Pay").length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(screen.getAllByText("Pay")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Mobile Money" }));
+
+    const momoInput = screen.getByLabelText(
+      /MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i
+    );
+    const form = momoInput.closest("form");
+
+    // 10 digits should be rejected
+    fireEvent.change(momoInput, { target: { value: "0241234567" } });
+    fireEvent.submit(form);
+
+    expect(mockAddToast).toHaveBeenCalledWith(
+      "Please enter a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+      "error"
+    );
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("/pay"),
+      expect.anything()
+    );
+
+    // 11 digits should succeed
+    fireEvent.change(momoInput, { target: { value: "41827593012" } });
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/pay"),
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining(`"reference":"41827593012"`),
+        })
+      );
+    });
+  });
 });

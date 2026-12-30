@@ -219,4 +219,66 @@ describe("AdminBilling Component", () => {
       expect(submitBtn).not.toBeDisabled();
     });
   });
+
+  it("enforces 11-digit MTN MoMo Transaction ID when Paid invoice selects MTN Mobile Money", async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([]),
+    });
+
+    render(<AdminBilling />);
+
+    fireEvent.click(screen.getByText("Create Invoice"));
+    await screen.findByText("Create New Invoice");
+
+    fireEvent.change(screen.getByLabelText(/Amount/i), {
+      target: { value: "500" },
+    });
+    fireEvent.change(screen.getByLabelText(/Due Date/i), {
+      target: { value: "2025-01-01" },
+    });
+    fireEvent.change(screen.getByLabelText(/Status/i), {
+      target: { value: "Paid" },
+    });
+
+    fireEvent.click(
+      screen.getByLabelText(/I have verified the transaction details/i)
+    );
+
+    fireEvent.change(screen.getByLabelText(/Payment Method/i), {
+      target: { value: "momo" },
+    });
+
+    const momoInput = screen.getByLabelText(
+      /MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i
+    );
+    const form = momoInput.closest("form");
+
+    // 10 digits should be rejected
+    fireEvent.change(momoInput, { target: { value: "0241234567" } });
+    fireEvent.submit(form);
+
+    expect(mockAddToast).toHaveBeenCalledWith(
+      "Please enter a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+      "error"
+    );
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      "/api/admin/invoices",
+      expect.objectContaining({ method: "POST" })
+    );
+
+    // 11 digits should submit cleanly
+    fireEvent.change(momoInput, { target: { value: "41827593012" } });
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/admin/invoices",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining(`"momoReference":"41827593012"`),
+        })
+      );
+    });
+  });
 });

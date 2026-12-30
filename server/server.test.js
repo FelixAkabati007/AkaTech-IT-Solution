@@ -718,7 +718,7 @@ describe("Cross-Role RBAC & Workflow API", () => {
       const forbidden = await api(`/api/client/invoices/${INV_1_UUID}/pay`, {
         method: "POST",
         role: "client2",
-        body: { method: "momo", reference: "REF-OTHER" },
+        body: { method: "momo", reference: "41827593012" },
       });
       expect(forbidden.status).toBe(403);
 
@@ -729,19 +729,53 @@ describe("Cross-Role RBAC & Workflow API", () => {
       });
       expect(invalidMethod.status).toBe(400);
 
+      const tenDigitMomo = await api("/api/client/invoices/INV-1001/pay", {
+        method: "POST",
+        role: "client",
+        body: { method: "momo", reference: "0241234567" },
+      });
+      expect(tenDigitMomo.status).toBe(400);
+
       const payRes = await api("/api/client/invoices/INV-1001/pay", {
         method: "POST",
         role: "client",
-        body: { method: "momo", reference: "REF-OK-1" },
+        body: { method: "momo", reference: "41827593012" },
       });
       expect(payRes.status).toBe(200);
 
       const doublePay = await api(`/api/client/invoices/${INV_1_UUID}/pay`, {
         method: "POST",
         role: "client",
-        body: { method: "momo", reference: "REF-OK-2" },
+        body: { method: "momo", reference: "41827593019" },
       });
       expect(doublePay.status).toBe(400);
+    });
+
+    it("enforces 11-digit MTN MoMo Transaction ID on Admin invoice create/update when paymentMethod is momo", async () => {
+      const badCreate = await api("/api/admin/invoices", {
+        method: "POST",
+        role: "admin",
+        body: {
+          amount: 250,
+          status: "Paid",
+          paymentMethod: "momo",
+          momoReference: "0241234567",
+        },
+      });
+      expect(badCreate.status).toBe(400);
+
+      const goodCreate = await api("/api/admin/invoices", {
+        method: "POST",
+        role: "admin",
+        body: {
+          amount: 250,
+          status: "Paid",
+          paymentMethod: "momo",
+          momoReference: "41827593012",
+          description: "Paid via MOMO. Ref: 41827593012",
+        },
+      });
+      expect(goodCreate.status).toBe(201);
     });
 
     it("enforces signed signup token on signup progress/completion routes", async () => {

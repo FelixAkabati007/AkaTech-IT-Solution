@@ -449,15 +449,23 @@ export const ClientBilling = ({ user }) => {
     setIsProcessingPayment(true);
 
     // Validation
+    const normalizedReference =
+      paymentMethod === "momo"
+        ? paymentReference.trim().replace(/\s+/g, "")
+        : paymentReference.trim();
+
     if (paymentMethod === "momo") {
-      const phoneRegex = /^0\d{9}$/;
-      if (!phoneRegex.test(paymentReference)) {
-        addToast("Please enter a valid 10-digit mobile money number.", "error");
+      const momoRefRegex = /^\d{11}$/;
+      if (!momoRefRegex.test(normalizedReference)) {
+        addToast(
+          "Please enter a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+          "error",
+        );
         setIsProcessingPayment(false);
         return;
       }
     } else if (paymentMethod === "bank") {
-      if (!paymentReference || paymentReference.trim().length < 5) {
+      if (!normalizedReference || normalizedReference.length < 5) {
         addToast("Please enter a valid transaction reference.", "error");
         setIsProcessingPayment(false);
         return;
@@ -478,7 +486,7 @@ export const ClientBilling = ({ user }) => {
     try {
       const payload = {
         method: paymentMethod,
-        reference: paymentReference,
+        reference: normalizedReference,
         details:
           paymentMethod === "card"
             ? {
@@ -986,17 +994,27 @@ export const ClientBilling = ({ user }) => {
                     </p>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold uppercase text-gray-500 mb-1">
-                      Transaction ID / Reference
+                    <label
+                      htmlFor="momoTransactionId"
+                      className="block text-xs font-bold uppercase text-gray-500 mb-1"
+                    >
+                      MTN MoMo Transaction ID / Reference (11 Digits)
                     </label>
                     <input
+                      id="momoTransactionId"
                       type="text"
+                      inputMode="numeric"
+                      maxLength={11}
+                      pattern="\d{11}"
                       required
-                      placeholder="Enter Transaction ID"
+                      placeholder="Enter 11-digit Transaction ID (e.g. 41827593012)"
                       className="w-full px-4 py-2 min-h-[48px] rounded-lg border border-gray-300 dark:border-white/10 bg-transparent text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none"
                       value={paymentReference}
                       onChange={(e) => setPaymentReference(e.target.value)}
                     />
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                      Enter the 11-digit Transaction ID from your MTN Mobile Money SMS confirmation.
+                    </p>
                   </div>
                 </div>
               )}

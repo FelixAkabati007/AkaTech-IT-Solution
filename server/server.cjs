@@ -2088,15 +2088,24 @@ app.post(
       }
 
       let paymentNote = "";
-      if (method === "momo" || method === "bank") {
+      if (method === "momo") {
+        const cleanedMomoRef = String(reference || "")
+          .trim()
+          .replace(/\s+/g, "");
+        if (!/^\d{11}$/.test(cleanedMomoRef)) {
+          return res.status(400).json({
+            error:
+              "Please enter a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+          });
+        }
+        paymentNote = `Paid via MOMO. Ref: ${xss(cleanedMomoRef)}`;
+      } else if (method === "bank") {
         if (!reference || String(reference).trim().length < 5) {
           return res
             .status(400)
             .json({ error: "Valid payment reference is required." });
         }
-        paymentNote = `Paid via ${method.toUpperCase()}. Ref: ${xss(
-          String(reference).trim(),
-        )}`;
+        paymentNote = `Paid via BANK. Ref: ${xss(String(reference).trim())}`;
       } else {
         if (!details?.last4 || !details?.expiry) {
           return res
@@ -2201,11 +2210,31 @@ app.post(
   authorizeFinanceAccess,
   async (req, res) => {
     try {
-      const { projectId, userId, amount, dueDate, description, status } =
-        req.body;
+      const {
+        projectId,
+        userId,
+        amount,
+        dueDate,
+        description,
+        status,
+        paymentMethod,
+        momoReference,
+      } = req.body;
 
       if (amount === undefined || amount === null || amount === "") {
         return res.status(400).json({ error: "Amount is required" });
+      }
+
+      if (paymentMethod === "momo") {
+        const cleanedMomo = String(momoReference || "")
+          .trim()
+          .replace(/\s+/g, "");
+        if (!/^\d{11}$/.test(cleanedMomo)) {
+          return res.status(400).json({
+            error:
+              "Please provide a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+          });
+        }
       }
 
       let resolvedUserId = userId || null;
@@ -2255,6 +2284,18 @@ app.patch(
     try {
       const { id } = req.params;
       const updates = req.body;
+
+      if (updates.paymentMethod === "momo") {
+        const cleanedMomo = String(updates.momoReference || "")
+          .trim()
+          .replace(/\s+/g, "");
+        if (!/^\d{11}$/.test(cleanedMomo)) {
+          return res.status(400).json({
+            error:
+              "Please provide a valid 11-digit MTN Mobile Money Transaction ID / Reference.",
+          });
+        }
+      }
 
       const safeUpdates = {};
       if (updates.amount !== undefined)
