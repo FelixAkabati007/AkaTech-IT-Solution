@@ -54,14 +54,22 @@ export const ClientBilling = ({ user }) => {
   const fetchData = useCallback(async () => {
     try {
       const [invRes, projRes, settingsRes, subRes] = await Promise.all([
-        fetch("/api/client/invoices", { credentials: "include" }),
+        fetch("/api/client/invoices", {
+          credentials: "include",
+          cache: "no-store",
+        }),
         fetch("/api/client/projects", {
           credentials: "include",
+          cache: "no-store",
         }),
-        fetch("/api/settings", { credentials: "include" }),
-        fetch("/api/client/subscriptions", { credentials: "include" }).catch(
-          () => null,
-        ),
+        fetch("/api/settings", {
+          credentials: "include",
+          cache: "no-store",
+        }),
+        fetch("/api/client/subscriptions", {
+          credentials: "include",
+          cache: "no-store",
+        }).catch(() => null),
       ]);
 
       if (!invRes.ok) {
@@ -78,7 +86,10 @@ export const ClientBilling = ({ user }) => {
       if (settingsRes.ok) {
         const settingsData = await settingsRes.json();
         if (settingsData && Object.keys(settingsData).length > 0) {
-          setBankDetails(settingsData);
+          setBankDetails((prev) => ({
+            ...prev,
+            ...settingsData,
+          }));
         }
       }
 
@@ -453,7 +464,19 @@ export const ClientBilling = ({ user }) => {
     }
   };
 
-  const handlePayNow = (invoice) => {
+  const payableInvoices = useMemo(
+    () =>
+      invoices.filter((inv) =>
+        ["Unpaid", "Sent", "Overdue"].includes(inv.status),
+      ),
+    [invoices],
+  );
+
+  const handlePayNow = (invoice, preferredMethod = null) => {
+    if (!invoice) return;
+    if (preferredMethod) {
+      setPaymentMethod(preferredMethod);
+    }
     setPaymentInvoice(invoice);
     setIsPaymentModalOpen(true);
   };
@@ -485,9 +508,10 @@ export const ClientBilling = ({ user }) => {
         return;
       }
     } else if (paymentMethod === "card") {
+      const digitsOnly = String(paymentDetails.cardNumber || "").replace(/\s+/g, "");
       if (
-        !paymentDetails.cardNumber ||
-        paymentDetails.cardNumber.length < 16 ||
+        !digitsOnly ||
+        digitsOnly.length < 16 ||
         !paymentDetails.expiry ||
         !paymentDetails.cvv
       ) {
@@ -750,6 +774,136 @@ export const ClientBilling = ({ user }) => {
           </div>
         </div>
       )}
+
+      {/* Accepted Payment Methods (Always Visible on Billing & Invoices) */}
+      <section
+        aria-label="Accepted Payment Methods"
+        data-testid="client-payment-methods"
+        className="bg-white dark:bg-akatech-card p-5 md:p-6 rounded-lg border border-gray-200 dark:border-white/10 shadow-sm space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white flex items-center gap-2">
+              <Icons.CreditCard className="w-4 h-4 text-akatech-gold" />
+              Accepted Payment Methods
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              Pay invoices securely using MTN Mobile Money, Bank Transfer, or Credit / Debit Card.
+            </p>
+          </div>
+          {payableInvoices.length > 0 ? (
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-3 py-1 rounded-full border border-emerald-200 dark:border-emerald-800/40 self-start sm:self-center">
+              Ready to pay #{payableInvoices[0].id} (GH₵{" "}
+              {payableInvoices[0].amount.toFixed(2)})
+            </span>
+          ) : invoices.some((inv) => inv.status === "Requested") ? (
+            <span className="text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-800/40 self-start sm:self-center">
+              Invoice pending approval — payment unlocks once sent
+            </span>
+          ) : (
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              Select an unpaid invoice below or pick a method to pay
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* MTN Mobile Money */}
+          <div className="p-4 rounded-xl border border-amber-200/80 dark:border-akatech-gold/30 bg-amber-50/40 dark:bg-akatech-gold/5 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-akatech-goldDark dark:text-akatech-gold">
+                  MTN Mobile Money
+                </span>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-100 dark:bg-akatech-gold/20 text-amber-800 dark:text-akatech-gold">
+                  MoMo
+                </span>
+              </div>
+              <p className="font-mono text-base font-bold text-gray-900 dark:text-white">
+                {bankDetails.mobileMoneyNumber || "0244027477"}
+              </p>
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                Name: <span className="font-semibold">{bankDetails.mobileMoneyName || "Felix Akabati"}</span>
+              </p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                Submit your 11-digit MTN MoMo Transaction ID after transfer.
+              </p>
+            </div>
+            {payableInvoices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handlePayNow(payableInvoices[0], "momo")}
+                className="w-full py-2.5 min-h-[42px] bg-akatech-gold text-black rounded-lg text-xs font-bold uppercase tracking-wider hover:bg-akatech-goldDark hover:text-white transition-colors"
+              >
+                Pay with MoMo
+              </button>
+            )}
+          </div>
+
+          {/* Bank Transfer */}
+          <div className="p-4 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/70 dark:bg-white/5 flex flex-col justify-between gap-3">
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="font-bold uppercase tracking-wider text-gray-900 dark:text-white">
+                  Bank Transfer
+                </span>
+                <Icons.Briefcase className="w-4 h-4 text-gray-400" />
+              </div>
+              <p className="text-gray-700 dark:text-gray-300">
+                Bank: <span className="font-semibold">{bankDetails.bankName}</span>
+              </p>
+              <p className="text-gray-700 dark:text-gray-300">
+                Account: <span className="font-semibold">{bankDetails.accountName}</span>
+              </p>
+              <p className="font-mono font-bold text-gray-900 dark:text-white">
+                {bankDetails.accountNumber}
+              </p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                Branch: {bankDetails.branch}
+              </p>
+            </div>
+            {payableInvoices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handlePayNow(payableInvoices[0], "bank")}
+                className="w-full py-2.5 min-h-[42px] border border-gray-300 dark:border-white/15 text-gray-800 dark:text-white rounded-lg text-xs font-bold uppercase tracking-wider hover:border-akatech-gold hover:text-akatech-gold transition-colors"
+              >
+                Pay via Bank
+              </button>
+            )}
+          </div>
+
+          {/* Credit / Debit Card */}
+          <div className="p-4 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/70 dark:bg-white/5 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-900 dark:text-white">
+                  Credit / Debit Card
+                </span>
+                <Icons.CreditCard className="w-4 h-4 text-gray-400" />
+              </div>
+              <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                Visa, Mastercard &amp; Verve
+              </p>
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                Instant card payment confirmation with encrypted checkout.
+              </p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                Receipt generated automatically on payment.
+              </p>
+            </div>
+            {payableInvoices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handlePayNow(payableInvoices[0], "card")}
+                className="w-full py-2.5 min-h-[42px] border border-gray-300 dark:border-white/15 text-gray-800 dark:text-white rounded-lg text-xs font-bold uppercase tracking-wider hover:border-akatech-gold hover:text-akatech-gold transition-colors"
+              >
+                Pay by Card
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {isModalOpen && (
         <div
@@ -1208,7 +1362,9 @@ export const ClientBilling = ({ user }) => {
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-white/5">
-                {(invoice.status === "Unpaid" || invoice.status === "Sent") && (
+                {(invoice.status === "Unpaid" ||
+                  invoice.status === "Sent" ||
+                  invoice.status === "Overdue") && (
                   <button
                     onClick={() => handlePayNow(invoice)}
                     className="flex-1 py-3 bg-green-600/10 text-green-600 hover:bg-green-600/20 rounded-lg text-xs font-bold uppercase transition-colors min-h-[48px] flex items-center justify-center"
@@ -1324,7 +1480,8 @@ export const ClientBilling = ({ user }) => {
                     </td>
                     <td className="px-6 py-4 text-right space-x-2">
                       {(invoice.status === "Unpaid" ||
-                        invoice.status === "Sent") && (
+                        invoice.status === "Sent" ||
+                        invoice.status === "Overdue") && (
                         <button
                           onClick={() => handlePayNow(invoice)}
                           className="text-green-600 hover:text-green-900 font-bold text-xs uppercase"

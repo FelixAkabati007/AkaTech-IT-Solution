@@ -463,4 +463,25 @@ describe("ClientBilling", () => {
       );
     });
   });
+
+  it("always renders Accepted Payment Methods on Client Billing and launches directly into selected method", async () => {
+    render(<ClientBilling user={mockUser} />);
+
+    const panel = await screen.findByTestId("client-payment-methods");
+    expect(panel).toBeInTheDocument();
+    expect(panel.textContent).toContain("MTN Mobile Money");
+    expect(panel.textContent).toContain("0240000000");
+    expect(panel.textContent).toContain("Bank Transfer");
+    expect(panel.textContent).toContain("Test Bank");
+    expect(panel.textContent).toContain("Credit / Debit Card");
+
+    const payWithMomoBtn = await screen.findByRole("button", {
+      name: /Pay with MoMo/i,
+    });
+    fireEvent.click(payWithMomoBtn);
+
+    expect(
+      screen.getByLabelText(/MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i)
+    ).toBeInTheDocument();
+  });
 });
