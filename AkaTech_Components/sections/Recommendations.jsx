@@ -32,7 +32,7 @@ const RecommendationAvatar = ({ rec }) => {
 };
 
 export const Recommendations = () => (
-  <section className="deferred-section py-16 md:py-24 bg-white/92 dark:bg-[#070709]/90 border-t border-gray-200/50 dark:border-white/5 transition-colors duration-300">
+  <section className="deferred-section py-16 md:py-24 bg-white/95 dark:bg-[#070709]/90 relative border-t border-gray-200/50 dark:border-white/5 transition-colors duration-300">
     <div className="container mx-auto px-4 relative z-10 max-w-6xl">
       <div className="text-center mb-12">
         <span className="text-akatech-gold text-xs font-bold tracking-[0.2em] uppercase mb-3 block">

@@ -255,20 +255,22 @@ export const Hero = () => {
           {/* Mobile-only clean feature strip below iPhone so nothing covers the screen */}
           <div
             data-testid="hero-mobile-badges"
-            className="grid grid-cols-3 gap-2 w-full max-w-[300px] mt-5 md:hidden"
+            className="flex flex-wrap justify-center gap-2.5 w-full max-w-[340px] mt-5 md:hidden"
           >
-            <div className="bg-white/95 dark:bg-neutral-900/95 border border-white/20 rounded-xl p-2 flex items-center gap-2 shadow-lg">
+            <div className="bg-white/95 dark:bg-neutral-900/95 border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
               <div className="w-7 h-7 rounded-lg bg-blue-500/15 flex items-center justify-center shrink-0">
                 <Icons.Code size={15} className="text-blue-500" />
               </div>
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold text-gray-900 dark:text-white truncate">
+              <div>
+                <div className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
                   Clean Code
                 </div>
-                <div className="text-[8px] text-gray-500 truncate">React/Next</div>
+                <div className="text-[9px] text-gray-500 whitespace-nowrap">
+                  React &amp; Next.js
+                </div>
               </div>
             </div>
-            <div className="bg-white/95 dark:bg-neutral-900/95 border border-akatech-gold/40 rounded-xl p-2 flex items-center gap-2 shadow-lg">
+            <div className="bg-white/95 dark:bg-neutral-900/95 border border-akatech-gold/40 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
               <div className="w-7 h-7 rounded-full bg-white p-0.5 border border-akatech-gold/40 shrink-0 overflow-hidden">
                 <img
                   src="/analytics-3d.jpg"
@@ -279,14 +281,16 @@ export const Hero = () => {
                   className="w-full h-full object-contain rounded-full"
                 />
               </div>
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold text-gray-900 dark:text-white truncate">
+              <div>
+                <div className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
                   Analytics
                 </div>
-                <div className="text-[8px] text-gray-500 truncate">Live Data</div>
+                <div className="text-[9px] text-gray-500 whitespace-nowrap">
+                  Real-time Data
+                </div>
               </div>
             </div>
-            <div className="bg-white/95 dark:bg-neutral-900/95 border border-white/20 rounded-xl p-2 flex items-center gap-2 shadow-lg">
+            <div className="bg-white/95 dark:bg-neutral-900/95 border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
               <div className="w-7 h-7 shrink-0">
                 <img
                   src="/ui-ux-3d.png"
@@ -297,11 +301,13 @@ export const Hero = () => {
                   className="w-full h-full object-contain"
                 />
               </div>
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold text-gray-900 dark:text-white truncate">
+              <div>
+                <div className="text-[11px] font-bold text-gray-900 dark:text-white whitespace-nowrap">
                   UI Design
                 </div>
-                <div className="text-[8px] text-gray-500 truncate">Figma Pro</div>
+                <div className="text-[9px] text-gray-500 whitespace-nowrap">
+                  Pixel Perfect
+                </div>
               </div>
             </div>
           </div>

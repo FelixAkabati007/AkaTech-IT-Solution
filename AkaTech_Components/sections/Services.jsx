@@ -7,7 +7,7 @@ export const Services = () => {
   return (
     <section
       id="services"
-      className="deferred-section py-16 md:py-24 bg-white/92 dark:bg-[#070709]/90 relative transition-colors duration-300"
+      className="deferred-section py-16 md:py-24 bg-white/95 dark:bg-[#070709]/90 relative transition-colors duration-300"
     >
       <div className="container mx-auto px-4 relative z-10 max-w-6xl">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12 md:mb-16">
@@ -33,11 +33,11 @@ export const Services = () => {
               className="group p-7 md:p-9 border border-akatech-gold/30 bg-gradient-to-br from-white via-white to-amber-50/40 dark:from-akatech-card dark:via-akatech-card dark:to-akatech-gold/5 hover:border-akatech-gold transition-all duration-300 hover:-translate-y-1.5 relative overflow-hidden shadow-lg dark:shadow-none rounded-2xl"
             >
               <div className="absolute top-0 left-0 w-full h-1 bg-gold-gradient"></div>
-              <div className="mb-6 flex items-center justify-between gap-3">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <div className="w-12 h-12 rounded-xl bg-akatech-gold/15 border border-akatech-gold/30 flex items-center justify-center text-akatech-gold">
                   <service.icon size={26} strokeWidth={1.75} />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full bg-akatech-gold text-black">
                     {idx === 0 ? "Most Requested" : "MoMo Ready"}
                   </span>
@@ -66,16 +66,16 @@ export const Services = () => {
               className="group p-6 border border-gray-200/80 dark:border-white/10 bg-white dark:bg-akatech-dark hover:border-akatech-gold/50 transition-all duration-300 hover:-translate-y-1.5 relative overflow-hidden shadow-md dark:shadow-none rounded-2xl flex flex-col"
             >
               <div className="absolute top-0 left-0 w-full h-0.5 bg-gold-gradient transform -translate-x-full group-hover:translate-x-0 transition-transform duration-500"></div>
-              <div className="mb-5 flex items-center justify-between gap-2">
+              <div className="mb-4 flex items-center justify-between gap-2">
                 <div className="w-10 h-10 rounded-xl bg-akatech-gold/10 text-akatech-gold flex items-center justify-center shrink-0">
                   <service.icon size={22} strokeWidth={1.6} />
                 </div>
-                {service.target && (
-                  <span className="text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-akatech-gold/10 text-akatech-gold border border-akatech-gold/20 truncate">
-                    {service.target}
-                  </span>
-                )}
               </div>
+              {service.target && (
+                <span className="inline-block self-start text-[9px] font-semibold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-akatech-gold/10 text-akatech-gold border border-akatech-gold/20 mb-2.5">
+                  {service.target}
+                </span>
+              )}
               <h3 className="text-lg font-serif text-gray-900 dark:text-white mb-2.5 group-hover:text-akatech-gold transition-colors duration-300">
                 {service.title}
               </h3>

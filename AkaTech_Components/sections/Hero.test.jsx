@@ -16,8 +16,8 @@ describe("Hero section showcase badges and iPhone websites", () => {
     expect(iphoneFrame.className).toContain("z-20");
 
     expect(analyticsImg.getAttribute("src")).toBe("/analytics-3d.jpg");
-    expect(screen.getAllByText("Analytics").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Real-time Data")).toBeTruthy();
+    expect(screen.getAllByText("Analytics").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Real-time Data").length).toBeGreaterThanOrEqual(2);
   });
 
   it("cycles through 4 realistic Ghanaian websites inside iOS browser chrome", async () => {
