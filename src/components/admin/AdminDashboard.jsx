@@ -17,7 +17,12 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
   });
   const [workflowCounts, setWorkflowCounts] = useState({
     pendingSubscriptions: 0,
+    activeSubscriptions: 0,
+    totalSubscriptions: 0,
     pendingProjects: 0,
+    inProgressProjects: 0,
+    completedProjects: 0,
+    totalProjects: 0,
   });
   const [recentLogs, setRecentLogs] = useState([]);
   const [systemHealth, setSystemHealth] = useState({
@@ -39,21 +44,23 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       try {
         const [statsRes, logsRes, healthRes, subsRes, projectsRes] =
           await Promise.all([
-            fetch("/api/admin/stats", { credentials: "include" }),
-            fetch("/api/admin/audit-logs", { credentials: "include" }).catch(
+            fetch("/api/admin/stats", { credentials: "include", cache: "no-store" }),
+            fetch("/api/admin/audit-logs", { credentials: "include", cache: "no-store" }).catch(
               () => null
             ),
-            fetch("/api/admin/system-health", { credentials: "include" }).catch(
+            fetch("/api/admin/system-health", { credentials: "include", cache: "no-store" }).catch(
               () => null
             ),
             canAccessFinance
-              ? fetch("/api/subscriptions?limit=50&status=pending", {
+              ? fetch("/api/subscriptions?limit=50", {
                   credentials: "include",
+                  cache: "no-store",
                 }).catch(() => null)
               : Promise.resolve(null),
             canAccessProjects
               ? fetch("/api/admin/projects", {
                   credentials: "include",
+                  cache: "no-store",
                 }).catch(() => null)
               : Promise.resolve(null),
           ]);
@@ -64,7 +71,12 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
         setStats(data);
 
         let pendingSubscriptions = 0;
+        let activeSubscriptions = 0;
+        let totalSubscriptions = 0;
         let pendingProjects = 0;
+        let inProgressProjects = 0;
+        let completedProjects = 0;
+        let totalProjects = 0;
 
         if (subsRes && subsRes.ok) {
           const subJson = await subsRes.json().catch(() => null);
@@ -73,23 +85,41 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
             : Array.isArray(subJson)
               ? subJson
               : [];
+          totalSubscriptions =
+            typeof subJson?.total === "number" ? subJson.total : list.length;
           pendingSubscriptions = list.filter(
-            (s) => String(s.status || "").toLowerCase() === "pending"
+            (s) => (String(s.status || "").trim().toLowerCase() || "pending") === "pending"
+          ).length;
+          activeSubscriptions = list.filter(
+            (s) => String(s.status || "").trim().toLowerCase() === "active"
           ).length;
         }
 
         if (projectsRes && projectsRes.ok) {
           const projList = await projectsRes.json().catch(() => []);
           if (Array.isArray(projList)) {
+            totalProjects = projList.length;
             pendingProjects = projList.filter(
-              (p) => String(p.status || "pending").toLowerCase() === "pending"
+              (p) => (String(p.status || "pending").trim().toLowerCase() || "pending") === "pending"
+            ).length;
+            inProgressProjects = projList.filter((p) => {
+              const st = String(p.status || "").trim().toLowerCase();
+              return st === "in-progress" || st === "in progress";
+            }).length;
+            completedProjects = projList.filter(
+              (p) => String(p.status || "").trim().toLowerCase() === "completed"
             ).length;
           }
         }
 
         setWorkflowCounts({
           pendingSubscriptions,
+          activeSubscriptions,
+          totalSubscriptions,
           pendingProjects,
+          inProgressProjects,
+          completedProjects,
+          totalProjects,
         });
 
         if (logsRes && logsRes.ok) {
@@ -162,19 +192,35 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       }
     };
 
-    if (socket) {
-      socket.on("new_user", (data) => {
-        addToast(`New registration: ${data.user.name || "Client"}`, "success");
-        fetchData();
-      });
+    const syncEvents = [
+      "dashboard_update",
+      "invoice_generated",
+      "invoice_created",
+      "invoice_updated",
+      "invoice_paid",
+      "invoice_deleted",
+      "invoice_verified",
+      "new_invoice_request",
+      "user_registered",
+      "new_project",
+      "update_projects",
+      "delete_projects",
+      "new_ticket",
+      "update_tickets",
+      "delete_tickets",
+      "subscription_created",
+      "subscription_updated",
+      "delete_subscriptions",
+    ];
 
-      socket.on("dashboard_update", fetchData);
-      socket.on("invoice_generated", fetchData);
-      socket.on("invoice_created", fetchData);
-      socket.on("invoice_updated", fetchData);
-      socket.on("invoice_paid", fetchData);
-      socket.on("new_invoice_request", fetchData);
-      socket.on("user_registered", fetchData);
+    const handleNewUser = (data) => {
+      addToast(`New registration: ${data.user?.name || "Client"}`, "success");
+      fetchData();
+    };
+
+    if (socket) {
+      socket.on("new_user", handleNewUser);
+      syncEvents.forEach((evt) => socket.on(evt, fetchData));
     }
 
     fetchData();
@@ -193,8 +239,20 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       fetchData();
     };
 
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchData();
+      }
+    };
+
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("subscriptionUpdated", handleCustomEvent);
+    window.addEventListener("dashboardUpdated", handleCustomEvent);
+    window.addEventListener("billingUpdated", handleCustomEvent);
+    window.addEventListener("projectsUpdated", handleCustomEvent);
+    window.addEventListener("ticketsUpdated", handleCustomEvent);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
 
     const healthInterval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
@@ -204,17 +262,17 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
 
     return () => {
       if (socket) {
-        socket.off("new_user");
-        socket.off("dashboard_update");
-        socket.off("invoice_generated");
-        socket.off("invoice_created");
-        socket.off("invoice_updated");
-        socket.off("invoice_paid");
-        socket.off("new_invoice_request");
-        socket.off("user_registered");
+        socket.off("new_user", handleNewUser);
+        syncEvents.forEach((evt) => socket.off(evt, fetchData));
       }
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("subscriptionUpdated", handleCustomEvent);
+      window.removeEventListener("dashboardUpdated", handleCustomEvent);
+      window.removeEventListener("billingUpdated", handleCustomEvent);
+      window.removeEventListener("projectsUpdated", handleCustomEvent);
+      window.removeEventListener("ticketsUpdated", handleCustomEvent);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       clearInterval(healthInterval);
     };
   }, [socket, canAccessFinance, canAccessProjects]);
@@ -264,19 +322,72 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
     },
   ];
 
+  const effectivePendingSubs =
+    typeof stats.pendingSubscriptions === "number"
+      ? stats.pendingSubscriptions
+      : workflowCounts.pendingSubscriptions;
+  const effectiveTotalSubs =
+    typeof stats.totalSubscriptions === "number"
+      ? stats.totalSubscriptions
+      : workflowCounts.totalSubscriptions;
+  const effectiveActiveSubs =
+    typeof stats.activeSubscriptions === "number"
+      ? stats.activeSubscriptions
+      : workflowCounts.activeSubscriptions;
+
+  const hasOutstandingBilling =
+    (stats.outstandingRevenue || 0) > 0 ||
+    (stats.outstandingInvoicesCount || 0) > 0 ||
+    (stats.requestedInvoicesCount || 0) > 0;
+  const hasPaidBilling =
+    typeof stats.paidInvoicesCount === "number"
+      ? stats.paidInvoicesCount > 0
+      : (stats.totalRevenue || 0) > 0;
+  const hasAnyBillingData =
+    typeof stats.totalInvoices === "number"
+      ? stats.totalInvoices > 0
+      : hasOutstandingBilling || hasPaidBilling;
+
+  const effectivePendingProjects =
+    typeof stats.pendingProjects === "number"
+      ? stats.pendingProjects
+      : workflowCounts.pendingProjects;
+  const effectiveInProgressProjects =
+    typeof stats.inProgressProjects === "number"
+      ? stats.inProgressProjects
+      : workflowCounts.inProgressProjects;
+  const effectiveCompletedProjects =
+    typeof stats.completedProjects === "number"
+      ? stats.completedProjects
+      : workflowCounts.completedProjects;
+
+  const effectivePendingTickets = stats.pendingTickets || 0;
+  const effectiveResolvedTickets = stats.resolvedTickets || 0;
+
   const adminWorkflowSteps = [
     {
       id: "admin-step-plans",
       title: "Review Clients & Plans",
       description:
-        workflowCounts.pendingSubscriptions > 0
-          ? `${workflowCounts.pendingSubscriptions} pending plan request(s) waiting for your approval.`
-          : "Approve new client package requests and verify registered users.",
-      status: workflowCounts.pendingSubscriptions > 0 ? "current" : "done",
+        effectivePendingSubs > 0
+          ? `${effectivePendingSubs} pending plan request(s) waiting for your approval.`
+          : effectiveTotalSubs > 0 && effectiveActiveSubs > 0
+            ? "All client package requests have been reviewed and verified."
+            : effectiveTotalSubs > 0
+              ? "Processed client plan records are up to date."
+              : "No active package requests yet. New client plan requests will appear here.",
+      status:
+        effectivePendingSubs > 0
+          ? "current"
+          : effectiveTotalSubs > 0
+            ? "done"
+            : "upcoming",
       badge:
-        workflowCounts.pendingSubscriptions > 0
-          ? `${workflowCounts.pendingSubscriptions} Pending`
-          : "Clear",
+        effectivePendingSubs > 0
+          ? `${effectivePendingSubs} Pending`
+          : effectiveTotalSubs > 0
+            ? "Clear"
+            : "No Requests",
       actionLabel: canAccessFinance
         ? "Review Plans"
         : "Open Client Directory",
@@ -286,13 +397,23 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
     {
       id: "admin-step-billing",
       title: "Collect & Verify Invoices",
-      description:
-        (stats.outstandingRevenue || 0) > 0
+      description: hasOutstandingBilling
+        ? (stats.outstandingRevenue || 0) > 0
           ? `GH₵ ${(stats.outstandingRevenue || 0).toLocaleString()} unpaid across active client invoices.`
-          : "Create invoices, verify MoMo/Card payments, and export PDFs.",
-      status: (stats.outstandingRevenue || 0) > 0 ? "current" : "done",
-      badge:
-        (stats.outstandingRevenue || 0) > 0 ? "Action Needed" : "Settled",
+          : `${stats.requestedInvoicesCount || stats.outstandingInvoicesCount || 1} invoice request(s) awaiting billing confirmation.`
+        : hasAnyBillingData && hasPaidBilling
+          ? "All recorded client invoices are paid and verified."
+          : "No active transactions yet. Create or verify MoMo/Card invoices when ready.",
+      status: hasOutstandingBilling
+        ? "current"
+        : hasAnyBillingData && hasPaidBilling
+          ? "done"
+          : "upcoming",
+      badge: hasOutstandingBilling
+        ? "Action Needed"
+        : hasAnyBillingData && hasPaidBilling
+          ? "Settled"
+          : "No Transactions",
       actionLabel: "Open Invoices",
       onAction: () => setActiveTab && setActiveTab("billing"),
     },
@@ -300,14 +421,27 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       id: "admin-step-projects",
       title: "Update Builds & Upload Files",
       description:
-        workflowCounts.pendingProjects > 0
-          ? `${workflowCounts.pendingProjects} project(s) still marked Pending — move to In Progress or upload links.`
-          : "Advance project milestones and attach client deliverables.",
-      status: workflowCounts.pendingProjects > 0 ? "current" : "done",
+        effectivePendingProjects > 0
+          ? `${effectivePendingProjects} project(s) still marked Pending — review, accept, or decline.`
+          : effectiveInProgressProjects > 0
+            ? `${effectiveInProgressProjects} active build(s) in progress — update milestones and deliverables.`
+            : effectiveCompletedProjects > 0
+              ? "All active client project milestones are completed and delivered."
+              : "No active projects yet. Client project requests will appear here.",
+      status:
+        effectivePendingProjects > 0 || effectiveInProgressProjects > 0
+          ? "current"
+          : effectiveCompletedProjects > 0
+            ? "done"
+            : "upcoming",
       badge:
-        workflowCounts.pendingProjects > 0
-          ? `${workflowCounts.pendingProjects} Waiting`
-          : "On Track",
+        effectivePendingProjects > 0
+          ? `${effectivePendingProjects} Waiting`
+          : effectiveInProgressProjects > 0
+            ? `${effectiveInProgressProjects} Active`
+            : effectiveCompletedProjects > 0
+              ? "On Track"
+              : "No Projects",
       actionLabel: "Manage Projects",
       onAction: () => setActiveTab && setActiveTab("projects"),
     },
@@ -315,14 +449,23 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       id: "admin-step-support",
       title: "Answer Client Support",
       description:
-        (stats.pendingTickets || 0) > 0
-          ? `${stats.pendingTickets} open ticket(s) waiting for an engineering response.`
-          : "All client tickets and help requests are answered.",
-      status: (stats.pendingTickets || 0) > 0 ? "current" : "done",
+        effectivePendingTickets > 0
+          ? `${effectivePendingTickets} open ticket(s) waiting for an engineering response.`
+          : effectiveResolvedTickets > 0
+            ? "All client tickets and help requests are answered."
+            : "No open support tickets. Client help requests will appear here.",
+      status:
+        effectivePendingTickets > 0
+          ? "current"
+          : effectiveResolvedTickets > 0
+            ? "done"
+            : "upcoming",
       badge:
-        (stats.pendingTickets || 0) > 0
-          ? `${stats.pendingTickets} Open`
-          : "All Caught Up",
+        effectivePendingTickets > 0
+          ? `${effectivePendingTickets} Open`
+          : effectiveResolvedTickets > 0
+            ? "All Caught Up"
+            : "No Tickets",
       actionLabel: "Open Support Queue",
       onAction: () => setActiveTab && setActiveTab("support"),
     },

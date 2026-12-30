@@ -10,7 +10,15 @@ import { io } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 
-const SyncStatusContext = createContext();
+const SyncStatusContext = createContext({
+  status: "synced",
+  dbConnected: true,
+  isRetrying: false,
+  lastSync: null,
+  socket: null,
+  errorMessage: "",
+  checkDbHealth: async () => true,
+});
 
 const SOCKET_URL =
   import.meta.env.VITE_API_URL ||

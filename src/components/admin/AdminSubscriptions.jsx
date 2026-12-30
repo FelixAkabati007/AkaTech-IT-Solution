@@ -64,6 +64,8 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
 
       showNotification("Subscription updated successfully");
       setEditModalOpen(false);
+      window.dispatchEvent(new CustomEvent("subscriptionUpdated"));
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
       fetchSubscriptions();
     } catch (err) {
       showNotification(err.message, "error");
@@ -81,6 +83,8 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
 
       showNotification("Subscription deleted successfully");
       setDeleteModalOpen(false);
+      window.dispatchEvent(new CustomEvent("subscriptionUpdated"));
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
       fetchSubscriptions();
     } catch (err) {
       showNotification(err.message, "error");

@@ -146,6 +146,11 @@ export const ClientBilling = ({ user }) => {
       addToast("Invoice paid successfully", "success");
     };
 
+    const handleInvoiceDeleted = () => {
+      fetchData();
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+    };
+
     const handleProjectOptionsUpdated = (data) => {
       if (data && Array.isArray(data)) {
         setProjectOptions(data);
@@ -156,6 +161,7 @@ export const ClientBilling = ({ user }) => {
     socket.on("invoice_generated", handleInvoiceCreated); // Handle auto-generated invoices
     socket.on("invoice_updated", handleInvoiceUpdated);
     socket.on("invoice_paid", handleInvoicePaid);
+    socket.on("invoice_deleted", handleInvoiceDeleted);
     socket.on("project_options_updated", handleProjectOptionsUpdated);
 
     socket.on("connect", () => setSocketStatus("connected"));
@@ -167,6 +173,7 @@ export const ClientBilling = ({ user }) => {
       socket.off("invoice_generated", handleInvoiceCreated);
       socket.off("invoice_updated", handleInvoiceUpdated);
       socket.off("invoice_paid", handleInvoicePaid);
+      socket.off("invoice_deleted", handleInvoiceDeleted);
       socket.off("project_options_updated", handleProjectOptionsUpdated);
       socket.off("connect");
       socket.off("disconnect");
@@ -299,6 +306,8 @@ export const ClientBilling = ({ user }) => {
         setInvoices((prev) =>
           prev.filter((inv) => (inv.uuid || inv.id) !== targetId && inv.id !== targetId),
         );
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+        window.dispatchEvent(new CustomEvent("billingUpdated"));
       } else {
         const data = await res.json();
         addToast(data.error || "Failed to delete request", "error");

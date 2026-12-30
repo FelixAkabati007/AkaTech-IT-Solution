@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 
 const AdminNotifications = () => {
   const { addToast } = useToast();
+  const { socket } = useSyncStatus() || {};
   const [activeTab, setActiveTab] = useState("inbox"); // 'inbox' | 'compose'
   const [loading, setLoading] = useState(false);
   const [users, setUsers] = useState([]);
@@ -26,6 +28,16 @@ const AdminNotifications = () => {
     fetchHistory();
     fetchInbox();
   }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleLiveNotif = () => {
+      fetchInbox();
+      fetchHistory();
+    };
+    socket.on("notification", handleLiveNotif);
+    return () => socket.off("notification", handleLiveNotif);
+  }, [socket]);
 
   const fetchUsers = async () => {
     try {

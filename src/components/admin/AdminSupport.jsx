@@ -57,6 +57,8 @@ export const AdminSupport = () => {
       const updated = await res.json();
       setTickets((prev) => prev.map((t) => (t.id === id ? updated : t)));
       if (selectedTicket?.id === id) setSelectedTicket(updated);
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+      window.dispatchEvent(new CustomEvent("ticketsUpdated"));
       addToast(`Ticket status updated to ${newStatus}`, "success");
     } catch (e) {
       console.error(e);
@@ -87,6 +89,7 @@ export const AdminSupport = () => {
       setTickets((prev) =>
         prev.map((t) => (t.id === updatedTicket.id ? updatedTicket : t))
       );
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
       addToast("Response sent to client", "success");
     } catch (e) {
       console.error(e);
@@ -106,6 +109,8 @@ export const AdminSupport = () => {
       if (!res.ok) throw new Error("Failed to delete ticket");
       setTickets((prev) => prev.filter((t) => t.id !== id));
       if (selectedTicket?.id === id) setSelectedTicket(null);
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+      window.dispatchEvent(new CustomEvent("ticketsUpdated"));
       addToast("Ticket deleted", "success");
     } catch (e) {
       console.error(e);

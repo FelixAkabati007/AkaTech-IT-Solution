@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { ClientSelectionModal } from "./ClientSelectionModal";
 
 /**
@@ -9,12 +10,13 @@ import { ClientSelectionModal } from "./ClientSelectionModal";
  * Manages the full lifecycle of client projects.
  * Features:
  * - List view of all projects with status, phase, and deliverables
- * - Create/Edit functionality via modal
- * - Delete capability
+ * - Create/Edit functionality via modal (including Accept / Decline with notes)
+ * - Delete capability synced with Operations Overview
  * - Integration with secure API for data persistence
  */
 export const AdminProjects = () => {
   const { addToast } = useToast();
+  const { socket } = useSyncStatus() || {};
   // State for project list and UI controls
   const [projects, setProjects] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -37,6 +39,7 @@ export const AdminProjects = () => {
     clientId: "",
     description: "",
     status: "Pending",
+    adminResponse: "",
   });
 
   // Available clients for assignment
@@ -44,15 +47,36 @@ export const AdminProjects = () => {
   const [isLoadingClients, setIsLoadingClients] = useState(false);
   const [isLoadingProjects, setIsLoadingProjects] = useState(false);
 
+  const notifyDashboardSync = () => {
+    window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+    window.dispatchEvent(new CustomEvent("projectsUpdated"));
+  };
+
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleSync = () => loadData();
+    socket.on("new_project", handleSync);
+    socket.on("update_projects", handleSync);
+    socket.on("delete_projects", handleSync);
+    return () => {
+      socket.off("new_project", handleSync);
+      socket.off("update_projects", handleSync);
+      socket.off("delete_projects", handleSync);
+    };
+  }, [socket]);
 
   const normalizeProjectStatus = (status) => {
     const normalized = String(status || "").trim().toLowerCase();
     if (normalized === "completed") return "Completed";
     if (normalized === "in progress" || normalized === "in-progress") {
       return "In Progress";
+    }
+    if (normalized === "declined" || normalized === "rejected") {
+      return "Declined";
     }
     return "Pending";
   };
@@ -67,6 +91,7 @@ export const AdminProjects = () => {
       // Fetch Clients
       const clientsRes = await fetch("/api/admin/clients", {
         credentials: "include",
+        cache: "no-store",
       });
       if (!clientsRes.ok) throw new Error("Failed to fetch clients");
       const clientsData = await clientsRes.json();
@@ -81,6 +106,7 @@ export const AdminProjects = () => {
       // Fetch Projects
       const projectsRes = await fetch("/api/admin/projects", {
         credentials: "include",
+        cache: "no-store",
       });
       if (!projectsRes.ok) throw new Error("Failed to fetch projects");
       const projectsData = await projectsRes.json();
@@ -118,6 +144,7 @@ export const AdminProjects = () => {
         clientId: project.clientId || "",
         description: project.description || "",
         status: normalizeProjectStatus(project.status),
+        adminResponse: "",
       });
     } else {
       setCurrentProject(null);
@@ -126,6 +153,7 @@ export const AdminProjects = () => {
         clientId: "",
         description: "",
         status: "Pending",
+        adminResponse: "",
       });
     }
     setIsModalOpen(true);
@@ -156,6 +184,7 @@ export const AdminProjects = () => {
         currentProject ? "Project updated successfully" : "Project created successfully",
         "success"
       );
+      notifyDashboardSync();
       loadData();
       setIsModalOpen(false);
     } catch (error) {
@@ -191,6 +220,7 @@ export const AdminProjects = () => {
         )
       );
       setDeliverableForm({ name: "", url: "" });
+      notifyDashboardSync();
       addToast("Deliverable attached to project", "success");
     } catch (err) {
       addToast(err.message || "Failed to attach deliverable", "error");
@@ -214,6 +244,7 @@ export const AdminProjects = () => {
           p.id === currentProject.id ? { ...p, files: data.files || [] } : p
         )
       );
+      notifyDashboardSync();
       addToast("Deliverable removed", "success");
     } catch (err) {
       addToast(err.message || "Failed to remove deliverable", "error");
@@ -229,6 +260,7 @@ export const AdminProjects = () => {
         });
         if (!res.ok) throw new Error("Failed to delete project");
         addToast("Project deleted", "success");
+        notifyDashboardSync();
         loadData();
       } catch (error) {
         console.error("Delete error:", error);
@@ -237,7 +269,7 @@ export const AdminProjects = () => {
     }
   };
 
-  const handleStatusChange = async (project, newStatus) => {
+  const handleStatusChange = async (project, newStatus, adminResponse = "") => {
     try {
       const res = await fetch(`/api/admin/projects/${project.id}`, {
         method: "PUT",
@@ -248,10 +280,12 @@ export const AdminProjects = () => {
           clientId: project.clientId,
           description: project.description,
           status: newStatus,
+          ...(adminResponse ? { adminResponse } : {}),
         }),
       });
       if (!res.ok) throw new Error("Failed to update status");
       addToast(`Project status updated to ${newStatus}`, "success");
+      notifyDashboardSync();
       loadData();
     } catch (error) {
       console.error("Status update error:", error);
@@ -334,6 +368,7 @@ export const AdminProjects = () => {
           <option value="Pending">Pending</option>
           <option value="In Progress">In Progress</option>
           <option value="Completed">Completed</option>
+          <option value="Declined">Declined</option>
         </select>
       </div>
 
@@ -396,19 +431,32 @@ export const AdminProjects = () => {
                           project.status === "Completed"
                             ? "bg-green-100 text-green-800 border-green-200"
                             : project.status === "In Progress"
-                            ? "bg-akatech-gold/10 text-akatech-gold border-akatech-gold/20"
-                            : "bg-gray-100 text-gray-800 border-gray-200"
+                              ? "bg-akatech-gold/10 text-akatech-gold border-akatech-gold/20"
+                              : project.status === "Declined"
+                                ? "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800/40"
+                                : "bg-gray-100 text-gray-800 border-gray-200"
                         }`}
                       >
                         <option value="Pending">Pending</option>
                         <option value="In Progress">In Progress</option>
                         <option value="Completed">Completed</option>
+                        <option value="Declined">Declined</option>
                       </select>
                     </td>
                     <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
                       {project.currentPhase || "N/A"}
                     </td>
                     <td className="px-6 py-4 text-right flex justify-end gap-2">
+                      {project.status === "Pending" && (
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(project, "Declined")}
+                          className="text-xs font-semibold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300 px-2 py-0.5 rounded border border-red-200 dark:border-red-800/40 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                          title="Decline Project Request"
+                        >
+                          Decline
+                        </button>
+                      )}
                       <button
                         onClick={() => handleOpenModal(project)}
                         className="text-gray-400 hover:text-akatech-gold transition-colors"
@@ -545,8 +593,34 @@ export const AdminProjects = () => {
                   <option value="Pending">Pending (Waiting to Start)</option>
                   <option value="In Progress">In Progress (Actively Building)</option>
                   <option value="Completed">Completed (Ready for Client)</option>
+                  <option value="Declined">Declined (Reject Request)</option>
                 </select>
               </div>
+
+              {currentProject && (
+                <div>
+                  <label
+                    htmlFor="project-admin-response"
+                    className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                  >
+                    Admin Response / Decline Note (Sent to Client)
+                  </label>
+                  <input
+                    id="project-admin-response"
+                    type="text"
+                    value={formData.adminResponse || ""}
+                    onChange={(e) =>
+                      setFormData({ ...formData, adminResponse: e.target.value })
+                    }
+                    placeholder={
+                      formData.status === "Declined"
+                        ? "Explain why the request was declined..."
+                        : "Optional message sent to client notification..."
+                    }
+                    className="w-full px-3 py-2 bg-gray-50 dark:bg-black/20 text-gray-900 dark:text-white border border-gray-200 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-akatech-gold focus:border-transparent outline-none transition-all text-sm"
+                  />
+                </div>
+              )}
 
               <div>
                 <label

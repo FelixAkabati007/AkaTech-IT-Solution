@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Icons } from "@components/ui/Icons";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { GuidedStepBar } from "../shared/GuidedStepBar";
 import {
   ClientQuickGuide,
@@ -7,11 +8,18 @@ import {
 } from "./ClientQuickGuide";
 
 export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
+  const { socket } = useSyncStatus() || {};
   const [stats, setStats] = useState({
     activeProjects: 0,
     invoicesDue: 0,
     tickets: 0,
     status: "Online",
+  });
+  const [invoiceSummary, setInvoiceSummary] = useState({
+    total: 0,
+    paid: 0,
+    due: 0,
+    requested: 0,
   });
   const [projects, setProjects] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
@@ -50,15 +58,19 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
         const [projRes, tickRes, invRes, subRes] = await Promise.all([
           fetch("/api/client/projects", {
             credentials: "include",
+            cache: "no-store",
           }),
           fetch("/api/client/tickets", {
             credentials: "include",
+            cache: "no-store",
           }),
           fetch("/api/client/invoices", {
             credentials: "include",
+            cache: "no-store",
           }),
           fetch("/api/client/subscriptions", {
             credentials: "include",
+            cache: "no-store",
           }).catch(() => null),
         ]);
 
@@ -69,7 +81,8 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
 
         if (projRes.ok) {
           const data = await projRes.json();
-          mappedProjects = data.map((p) => {
+          const projectList = Array.isArray(data) ? data : [];
+          mappedProjects = projectList.map((p) => {
             const st = (p.status || "pending").toLowerCase();
             return {
               id: p.id,
@@ -83,7 +96,12 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
                 },
                 {
                   name: "Review",
-                  status: st === "pending" ? "In Progress" : "Completed",
+                  status:
+                    st === "pending"
+                      ? "In Progress"
+                      : st === "declined" || st === "rejected"
+                        ? "Declined"
+                        : "Completed",
                   date: "-",
                 },
                 {
@@ -93,35 +111,52 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
                       ? "Completed"
                       : st === "in-progress" || st === "in progress"
                         ? "In Progress"
-                        : "Pending",
+                        : st === "declined" || st === "rejected"
+                          ? "Declined"
+                          : "Pending",
                   date: "-",
                 },
               ],
             };
           });
-          activeProjectsCount = data.filter((p) => {
+          activeProjectsCount = projectList.filter((p) => {
             const st = (p.status || "").toLowerCase();
-            return st !== "completed" && st !== "rejected";
+            return st !== "completed" && st !== "rejected" && st !== "declined";
           }).length;
           setProjects(mappedProjects);
         }
 
         if (tickRes.ok) {
           const data = await tickRes.json();
-          activeTicketsCount = data.filter((t) => {
+          activeTicketsCount = (Array.isArray(data) ? data : []).filter((t) => {
             const st = (t.status || "").toLowerCase();
             return st !== "resolved" && st !== "closed";
           }).length;
         }
 
         if (invRes.ok) {
-          const invData = await invRes.json();
-          invoicesDueAmount = invData
-            .filter((inv) => {
-              const st = (inv.status || "").toLowerCase();
-              return st === "sent" || st === "unpaid" || st === "overdue";
-            })
-            .reduce((sum, inv) => sum + (parseFloat(inv.amount) || 0), 0);
+          const rawInv = await invRes.json();
+          const invData = Array.isArray(rawInv) ? rawInv : [];
+          const dueList = invData.filter((inv) => {
+            const st = (inv.status || "").toLowerCase();
+            return st === "sent" || st === "unpaid" || st === "overdue";
+          });
+          const paidList = invData.filter(
+            (inv) => (inv.status || "").toLowerCase() === "paid"
+          );
+          const requestedList = invData.filter(
+            (inv) => (inv.status || "").toLowerCase() === "requested"
+          );
+          invoicesDueAmount = dueList.reduce(
+            (sum, inv) => sum + (parseFloat(inv.amount) || 0),
+            0
+          );
+          setInvoiceSummary({
+            total: invData.length,
+            paid: paidList.length,
+            due: dueList.length,
+            requested: requestedList.length,
+          });
         }
 
         if (subRes && subRes.ok) {
@@ -142,25 +177,88 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
       }
     };
 
+    const syncEvents = [
+      "dashboard_update",
+      "new_project",
+      "update_projects",
+      "delete_projects",
+      "invoice_generated",
+      "invoice_created",
+      "invoice_updated",
+      "invoice_paid",
+      "invoice_deleted",
+      "invoice_verified",
+      "subscription_created",
+      "subscription_updated",
+      "delete_subscriptions",
+      "new_ticket",
+      "update_tickets",
+      "delete_tickets",
+      "notification",
+    ];
+
+    if (socket) {
+      syncEvents.forEach((evt) => socket.on(evt, fetchData));
+    }
+
+    const handleRefreshEvent = () => fetchData();
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchData();
+      }
+    };
+
+    window.addEventListener("dashboardUpdated", handleRefreshEvent);
+    window.addEventListener("billingUpdated", handleRefreshEvent);
+    window.addEventListener("projectsUpdated", handleRefreshEvent);
+    window.addEventListener("subscriptionUpdated", handleRefreshEvent);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
     fetchData();
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
         fetchData();
       }
     }, 30000);
-    return () => clearInterval(interval);
-  }, [user?.email]);
+    return () => {
+      if (socket) {
+        syncEvents.forEach((evt) => socket.off(evt, fetchData));
+      }
+      window.removeEventListener("dashboardUpdated", handleRefreshEvent);
+      window.removeEventListener("billingUpdated", handleRefreshEvent);
+      window.removeEventListener("projectsUpdated", handleRefreshEvent);
+      window.removeEventListener("subscriptionUpdated", handleRefreshEvent);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      clearInterval(interval);
+    };
+  }, [user?.email, socket]);
 
   const activeSub =
     subscriptions.find((s) => (s.status || "").toLowerCase() === "active") ||
     subscriptions[0] ||
     null;
 
-  const hasStartedRequest = projects.length > 0 || subscriptions.length > 0;
-  const hasCompletedProject = projects.some(
+  const nonDeclinedProjects = projects.filter((p) => {
+    const st = (p.status || "").toLowerCase();
+    return st !== "rejected" && st !== "declined";
+  });
+  const nonRejectedSubs = subscriptions.filter((s) => {
+    const st = (s.status || "").toLowerCase();
+    return st !== "rejected" && st !== "cancelled";
+  });
+
+  const hasStartedRequest =
+    nonDeclinedProjects.length > 0 || nonRejectedSubs.length > 0;
+  const hasDeclinedProject = projects.some((p) => {
+    const st = (p.status || "").toLowerCase();
+    return st === "rejected" || st === "declined";
+  });
+  const hasCompletedProject = nonDeclinedProjects.some(
     (p) => (p.status || "").toLowerCase() === "completed"
   );
-  const hasActiveBuild = projects.some((p) => {
+  const hasActiveBuild = nonDeclinedProjects.some((p) => {
     const st = (p.status || "").toLowerCase();
     return st === "in-progress" || st === "in progress" || st === "completed";
   });
@@ -171,8 +269,15 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
       title: "Submit Project Request",
       description: hasStartedRequest
         ? "We have received your software request and details."
-        : "Tell us what website or system you want built in 3 easy steps.",
+        : hasDeclinedProject
+          ? "Your previous request was declined — check your project notes or submit a new request."
+          : "Tell us what website or system you want built in 3 easy steps.",
       status: hasStartedRequest ? "done" : "current",
+      badge: hasStartedRequest
+        ? "Done"
+        : hasDeclinedProject
+          ? "Declined"
+          : "Do Next",
       actionLabel: hasStartedRequest ? "View My Projects" : "Start Request",
       onAction: () => setActiveTab && setActiveTab("projects"),
     },
@@ -182,13 +287,15 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
       description:
         stats.invoicesDue > 0
           ? `GH₵ ${stats.invoicesDue.toFixed(2)} is ready for MTN MoMo, Telecel, or Card.`
-          : hasStartedRequest
+          : invoiceSummary.paid > 0
             ? "Your invoice balance is clear and verified."
-            : "Once approved, settle your invoice safely in Billing.",
+            : invoiceSummary.requested > 0
+              ? "Invoice request received — waiting for billing confirmation."
+              : "Once approved, settle your invoice safely in Billing.",
       status:
         stats.invoicesDue > 0
           ? "current"
-          : hasStartedRequest
+          : invoiceSummary.paid > 0
             ? "done"
             : "upcoming",
       actionLabel:
@@ -207,7 +314,8 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
           : "Upload your logo, photos, or notes inside My Projects.",
       status: hasCompletedProject
         ? "done"
-        : hasStartedRequest && stats.invoicesDue === 0
+        : hasStartedRequest &&
+            (hasActiveBuild || (invoiceSummary.paid > 0 && stats.invoicesDue === 0))
           ? "current"
           : "upcoming",
       actionLabel: "Open My Projects",

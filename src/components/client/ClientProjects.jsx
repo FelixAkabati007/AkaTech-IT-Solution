@@ -2,11 +2,13 @@ import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { PRICING_PACKAGES } from "@lib/constants";
 import ProjectEmptyState from "./ProjectEmptyState";
 
 export const ClientProjects = ({ user }) => {
   const { addToast } = useToast();
+  const { socket } = useSyncStatus() || {};
   const [projects, setProjects] = useState([]);
   const [selectedProject, setSelectedProject] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -27,6 +29,7 @@ export const ClientProjects = ({ user }) => {
     try {
       const res = await fetch("/api/client/projects", {
         credentials: "include",
+        cache: "no-store",
       });
 
       if (!res.ok) {
@@ -39,6 +42,8 @@ export const ClientProjects = ({ user }) => {
         const isInProgress =
           rawStatus === "in-progress" || rawStatus === "in progress";
         const isCompleted = rawStatus === "completed";
+        const isDeclined =
+          rawStatus === "declined" || rawStatus === "rejected";
 
         return {
           id: project.id,
@@ -46,11 +51,13 @@ export const ClientProjects = ({ user }) => {
           description: project.notes || "No project details available yet.",
           status: project.status || "pending",
           plan: project.plan || null,
-          currentPhase: isInProgress
-            ? "Development"
-            : isCompleted
-              ? "Completed"
-              : "Review",
+          currentPhase: isDeclined
+            ? "Declined"
+            : isInProgress
+              ? "Development"
+              : isCompleted
+                ? "Completed"
+                : "Review",
           phases: [
             {
               name: "Request Received",
@@ -61,12 +68,20 @@ export const ClientProjects = ({ user }) => {
             },
             {
               name: "Review",
-              status: rawStatus === "pending" ? "In Progress" : "Completed",
+              status: isDeclined
+                ? "Declined"
+                : rawStatus === "pending"
+                  ? "In Progress"
+                  : "Completed",
               date: "-",
             },
             {
               name: "Delivery",
-              status: isCompleted ? "Completed" : "Pending",
+              status: isDeclined
+                ? "Declined"
+                : isCompleted
+                  ? "Completed"
+                  : "Pending",
               date: "-",
             },
           ],
@@ -93,13 +108,26 @@ export const ClientProjects = ({ user }) => {
 
   useEffect(() => {
     fetchProjects();
+    if (socket) {
+      const handleSync = () => fetchProjects();
+      socket.on("new_project", handleSync);
+      socket.on("update_projects", handleSync);
+      socket.on("delete_projects", handleSync);
+      socket.on("notification", handleSync);
+      return () => {
+        socket.off("new_project", handleSync);
+        socket.off("update_projects", handleSync);
+        socket.off("delete_projects", handleSync);
+        socket.off("notification", handleSync);
+      };
+    }
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
         fetchProjects();
       }
     }, 30000);
     return () => clearInterval(interval);
-  }, [user.email]);
+  }, [user.email, socket]);
 
   const filteredProjects = projects.filter(
     (project) =>
@@ -239,6 +267,7 @@ export const ClientProjects = ({ user }) => {
       setNewProjectStep(1);
       setNewProjectData({ name: "", plan: "Business & Company Growth", notes: "" });
       addToast("New project request submitted!", "success");
+      window.dispatchEvent(new CustomEvent("dashboardUpdated"));
       await fetchProjects();
     } catch (err) {
       addToast(err.message || "Failed to submit project request", "error");
@@ -284,6 +313,7 @@ export const ClientProjects = ({ user }) => {
               const stLower = String(project.status || "").toLowerCase();
               const isInProgress = stLower === "in-progress" || stLower === "in progress";
               const isCompleted = stLower === "completed";
+              const isDeclined = stLower === "declined" || stLower === "rejected";
               return (
                 <motion.div
                   key={project.id}
@@ -303,9 +333,11 @@ export const ClientProjects = ({ user }) => {
                       className={`text-[10px] uppercase font-bold px-2 py-1 rounded border ${
                         isCompleted
                           ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800/40"
-                          : isInProgress
-                            ? "bg-akatech-gold/10 text-akatech-gold border-akatech-gold/20"
-                            : "bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/10"
+                          : isDeclined
+                            ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 border-red-200 dark:border-red-800/40"
+                            : isInProgress
+                              ? "bg-akatech-gold/10 text-akatech-gold border-akatech-gold/20"
+                              : "bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/10"
                       }`}
                     >
                       {project.status}
@@ -376,9 +408,11 @@ export const ClientProjects = ({ user }) => {
                             className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ${
                               phase.status === "Completed"
                                 ? "bg-green-500"
-                                : phase.status === "In Progress"
-                                  ? "bg-akatech-gold"
-                                  : "bg-gray-300 dark:bg-gray-700"
+                                : phase.status === "Declined"
+                                  ? "bg-red-500"
+                                  : phase.status === "In Progress"
+                                    ? "bg-akatech-gold"
+                                    : "bg-gray-300 dark:bg-gray-700"
                             }`}
                           ></div>
                           <h4 className="text-sm font-bold text-gray-900 dark:text-white">

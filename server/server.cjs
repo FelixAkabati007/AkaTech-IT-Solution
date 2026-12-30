@@ -1356,13 +1356,14 @@ app.put(
   authorizeProjectAccess,
   async (req, res) => {
     const { id } = req.params;
-    const { title, clientId, description, status } = req.body;
+    const { title, clientId, description, status, adminResponse } = req.body;
     try {
       const existingProject =
         typeof dal.getProjectById === "function"
           ? await dal.getProjectById(id).catch(() => null)
           : null;
       const cleanNotes = description !== undefined ? xss(description) : undefined;
+      const cleanResponse = adminResponse ? xss(String(adminResponse).trim()) : "";
       const updates = {
         name: title !== undefined ? xss(title) : undefined,
         userId: clientId,
@@ -1380,26 +1381,62 @@ app.put(
         status: updatedProject.status,
       });
 
-      if (updatedProject.userId && typeof dal.createNotification === "function") {
+      let targetUserId = updatedProject.userId;
+      if (!targetUserId && updatedProject.email && typeof dal.getUserByEmail === "function") {
+        const matchedUser = await dal.getUserByEmail(updatedProject.email).catch(() => null);
+        if (matchedUser?.id) targetUserId = matchedUser.id;
+      }
+
+      if (targetUserId && typeof dal.createNotification === "function") {
         const statusChanged =
-          existingProject && existingProject.status !== updatedProject.status;
+          existingProject &&
+          String(existingProject.status || "").toLowerCase() !==
+            String(updatedProject.status || "").toLowerCase();
+        const normalizedStatus = String(updatedProject.status || "")
+          .trim()
+          .toLowerCase();
+        const isDeclined =
+          normalizedStatus === "declined" || normalizedStatus === "rejected";
+        const notifType = isDeclined ? "error" : "project_update";
+        const notifTitle = isDeclined
+          ? `Project Request Declined: ${updatedProject.name}`
+          : statusChanged
+            ? `Project Stage Updated: ${updatedProject.status}`
+            : `Project Update from Team: ${updatedProject.name}`;
+        const noteSuffix = cleanResponse
+          ? ` Reason: ${cleanResponse}`
+          : isDeclined && cleanNotes
+            ? ` Note: ${cleanNotes}`
+            : "";
+        const notifMessage = isDeclined
+          ? `Your project request "${updatedProject.name}" was declined.${noteSuffix}`
+          : statusChanged
+            ? `Your project "${updatedProject.name}" moved to ${updatedProject.status}.${cleanResponse ? ` Note: ${cleanResponse}` : ""}`
+            : cleanResponse ||
+              `Details for your project "${updatedProject.name}" were updated by our team.`;
+
         const notif = await dal
           .createNotification({
-            userId: updatedProject.userId,
+            userId: targetUserId,
             target: "user",
-            title: statusChanged
-              ? `Project Stage Updated: ${updatedProject.status}`
-              : `Project Updated: ${updatedProject.name}`,
-            message: statusChanged
-              ? `Your project "${updatedProject.name}" moved to ${updatedProject.status}.`
-              : `Details for your project "${updatedProject.name}" were updated by our team.`,
-            type: "project_update",
+            title: notifTitle,
+            message: notifMessage,
+            type: notifType,
             read: false,
           })
           .catch(() => null);
         if (notif && typeof io !== "undefined") {
-          io.emit("notification", notif);
+          io.emit("notification", { ...notif, type: notifType });
         }
+      }
+
+      if (typeof io !== "undefined") {
+        io.emit("update_projects", {
+          id: updatedProject.id,
+          status: updatedProject.status,
+          userId: targetUserId || null,
+        });
+        io.emit("dashboard_update", { resource: "projects" });
       }
 
       res.json({
@@ -1424,6 +1461,10 @@ app.delete(
       await logAudit("DELETE_PROJECT", req.user.id || req.user.email, {
         projectId: id,
       });
+      if (typeof io !== "undefined") {
+        io.emit("delete_projects", id);
+        io.emit("dashboard_update", { resource: "projects" });
+      }
       res.json({ message: "Project deleted successfully" });
     } catch (error) {
       console.error("Delete Project Error:", error);
@@ -1510,6 +1551,11 @@ app.post(
         }
       }
 
+      if (typeof io !== "undefined") {
+        io.emit("update_projects", { id });
+        io.emit("dashboard_update", { resource: "projects" });
+      }
+
       res.status(201).json({
         deliverable: newFile,
         files: updatedProject?.files || updatedFiles,
@@ -1551,6 +1597,11 @@ app.delete(
         projectId: id,
         fileId,
       });
+
+      if (typeof io !== "undefined") {
+        io.emit("update_projects", { id });
+        io.emit("dashboard_update", { resource: "projects" });
+      }
 
       res.json({
         message: "Deliverable removed",
@@ -1674,6 +1725,27 @@ app.post("/api/projects", async (req, res) => {
 
   const safeProject = { ...newProject, notes: xss(projectNotes) };
   io.emit("new_project", safeProject);
+  io.emit("dashboard_update", { resource: "projects" });
+
+  if (typeof dal.createNotification === "function") {
+    const adminNotif = await dal
+      .createNotification({
+        userId: null,
+        target: "admin",
+        title: "New Project Request",
+        message: `${xss(resolvedEmail)} requested a new "${xss(projectName)}" project (${xss(plan)}).`,
+        readBy: [],
+      })
+      .catch(() => null);
+    if (adminNotif && typeof io !== "undefined") {
+      io.emit("notification", {
+        ...adminNotif,
+        type: "info",
+        recipientId: "admin",
+      });
+    }
+  }
+
   res.status(201).json({
     message: "Project request received.",
     project: safeProject,
@@ -1819,14 +1891,22 @@ app.post("/api/invoices/request", authenticateToken, async (req, res) => {
       description: message,
       user: { name: req.user.name, email: req.user.email },
     });
+    io.emit("dashboard_update", { resource: "invoices" });
 
-    await dal.createNotification({
+    const reqNotif = await dal.createNotification({
       userId: null,
       target: "admin",
       title: "New Invoice Request",
       message: `User ${req.user.name} (${req.user.email}) requested an invoice: ${message}`,
       readBy: [],
     });
+    if (reqNotif) {
+      io.emit("notification", {
+        ...reqNotif,
+        type: "info",
+        recipientId: "admin",
+      });
+    }
 
     res.status(201).json({
       message: "Invoice request submitted successfully.",
@@ -1927,13 +2007,33 @@ app.post("/api/signup/complete", async (req, res) => {
         ],
       });
 
-      await dal.createNotification({
+      const userNotif = await dal.createNotification({
         userId: user.id,
         target: "user",
         title: "Invoice Generated",
         message: `An invoice for your ${planName} plan has been generated. Please make payment to activate your account.`,
         readBy: [],
       });
+      if (userNotif) {
+        io.emit("notification", { ...userNotif, type: "info" });
+      }
+
+      const adminProjNotif = await dal
+        .createNotification({
+          userId: null,
+          target: "admin",
+          title: "New User Project Request",
+          message: `${user.name || user.email} (${user.email}) registered and requested "${planName}".`,
+          readBy: [],
+        })
+        .catch(() => null);
+      if (adminProjNotif) {
+        io.emit("notification", {
+          ...adminProjNotif,
+          type: "info",
+          recipientId: "admin",
+        });
+      }
 
       if (createdProject) {
         io.emit("new_project", createdProject);
@@ -1941,6 +2041,7 @@ app.post("/api/signup/complete", async (req, res) => {
       if (createdInvoice) {
         io.emit("invoice_generated", createdInvoice);
       }
+      io.emit("dashboard_update", { resource: "signup_complete" });
     }
 
     await logAudit("SIGNUP_COMPLETED", user.id, {
@@ -2007,6 +2108,10 @@ app.delete("/api/client/invoices/:id", authenticateToken, async (req, res) => {
       invoiceId: invoice.id,
       referenceNumber: invoice.referenceNumber,
     });
+    if (typeof io !== "undefined") {
+      io.emit("invoice_deleted", invoice.id);
+      io.emit("dashboard_update", { resource: "invoices" });
+    }
     res.json({ message: "Invoice request deleted successfully" });
   } catch (error) {
     console.error("Delete Client Invoice Error:", error);
@@ -2139,20 +2244,45 @@ app.post(
           startDate: new Date(),
         });
 
-        await dal.createNotification({
+        const subNotif = await dal.createNotification({
           userId: req.user.id,
           target: "user",
           title: "Subscription Activated",
           message: `Your subscription to ${pendingSub.plan} is now active.`,
           readBy: [],
         });
+        if (subNotif && typeof io !== "undefined") {
+          io.emit("notification", { ...subNotif, type: "success" });
+        }
       }
 
-      io.emit("invoice_paid", {
-        ...updatedInvoice,
-        description: newDesc,
-        user: { name: req.user.name, email: req.user.email },
-      });
+      if (typeof io !== "undefined") {
+        io.emit("invoice_paid", {
+          ...updatedInvoice,
+          description: newDesc,
+          user: { name: req.user.name, email: req.user.email },
+        });
+        io.emit("dashboard_update", { resource: "invoices" });
+      }
+
+      if (typeof dal.createNotification === "function") {
+        const adminPayNotif = await dal
+          .createNotification({
+            userId: null,
+            target: "admin",
+            title: "Invoice Payment Received",
+            message: `${req.user.name || req.user.email} paid ${invoice.referenceNumber || invoice.id} via ${method.toUpperCase()}.`,
+            readBy: [],
+          })
+          .catch(() => null);
+        if (adminPayNotif && typeof io !== "undefined") {
+          io.emit("notification", {
+            ...adminPayNotif,
+            type: "success",
+            recipientId: "admin",
+          });
+        }
+      }
 
       await logAudit("INVOICE_PAID", req.user.id, {
         invoiceId: invoice.id,
@@ -2263,6 +2393,7 @@ app.post(
       });
 
       io.emit("invoice_created", newInvoice);
+      io.emit("dashboard_update", { resource: "invoices" });
 
       res.status(201).json({
         ...newInvoice,
@@ -2336,6 +2467,7 @@ app.patch(
       });
 
       io.emit("invoice_updated", updatedInvoice);
+      io.emit("dashboard_update", { resource: "invoices" });
       res.json({
         ...updatedInvoice,
         description: updatedInvoice.description
@@ -2369,6 +2501,10 @@ app.delete(
       await logAudit("DELETE_INVOICE", req.user.id || req.user.email, {
         invoiceId: id,
       });
+      if (typeof io !== "undefined") {
+        io.emit("invoice_deleted", id);
+        io.emit("dashboard_update", { resource: "invoices" });
+      }
       res.json({ message: "Invoice deleted" });
     } catch (error) {
       console.error("Delete Invoice Error:", error);
@@ -2491,15 +2627,23 @@ app.post("/api/tickets", authenticateToken, async (req, res) => {
   });
 
   io.emit("new_ticket", { ...newTicket, message: xss(message) });
+  io.emit("dashboard_update", { resource: "tickets" });
 
   // Create DB Notification for Admin
-  await dal.createNotification({
+  const ticketNotif = await dal.createNotification({
     userId: null,
     target: "admin",
     title: "New Support Ticket",
     message: `User ${senderName} (${senderEmail}) created a ticket: ${xss(subject)}`,
     readBy: [],
   });
+  if (ticketNotif && typeof io !== "undefined") {
+    io.emit("notification", {
+      ...ticketNotif,
+      type: "info",
+      recipientId: "admin",
+    });
+  }
 
   res.status(201).json({ message: "Support ticket created.", ticket: newTicket });
 });
@@ -2956,13 +3100,20 @@ app.post("/api/subscriptions", authenticateToken, async (req, res) => {
         user: { name: targetUserName, email: targetUserEmail },
       });
 
-      await dal.createNotification({
+      const subReqNotif = await dal.createNotification({
         userId: null,
         target: "admin",
         title: "Automated Invoice Request",
         message: `New subscription for ${plan} by ${targetUserName} (${targetUserEmail}). Invoice requested automatically.`,
         readBy: [],
       });
+      if (subReqNotif && typeof io !== "undefined") {
+        io.emit("notification", {
+          ...subReqNotif,
+          type: "info",
+          recipientId: "admin",
+        });
+      }
     }
   } catch (err) {
     console.error("Auto-Invoice Error:", err);
@@ -2976,6 +3127,10 @@ app.post("/api/subscriptions", authenticateToken, async (req, res) => {
       plan,
     },
   );
+  if (typeof io !== "undefined") {
+    io.emit("subscription_created", newSub);
+    io.emit("dashboard_update", { resource: "subscriptions" });
+  }
   res.status(201).json(newSub);
 });
 
@@ -3070,6 +3225,42 @@ app.patch(
           subId: id,
         },
       );
+
+      if (
+        sub.userId &&
+        ["approve", "reject", "cancel"].includes(action) &&
+        typeof dal.createNotification === "function"
+      ) {
+        const isApprove = action === "approve";
+        const isReject = action === "reject";
+        const notifType = isApprove ? "success" : "error";
+        const subNotif = await dal
+          .createNotification({
+            userId: sub.userId,
+            target: "user",
+            title: isApprove
+              ? `Plan Approved: ${sub.plan}`
+              : isReject
+                ? `Plan Request Declined: ${sub.plan}`
+                : `Plan Cancelled: ${sub.plan}`,
+            message: isApprove
+              ? `Your ${sub.plan} plan has been approved and your project workspace is active.`
+              : isReject
+                ? `Your ${sub.plan} plan request was declined by the administrator.`
+                : `Your ${sub.plan} subscription has been cancelled.`,
+            readBy: [],
+          })
+          .catch(() => null);
+        if (subNotif && typeof io !== "undefined") {
+          io.emit("notification", { ...subNotif, type: notifType });
+        }
+      }
+
+      if (typeof io !== "undefined") {
+        io.emit("subscription_updated", updatedSub);
+        io.emit("dashboard_update", { resource: "subscriptions" });
+      }
+
       res.json({
         subscription: updatedSub,
         project: res.locals.newProject,
@@ -3102,6 +3293,10 @@ app.put(
         subId: id,
         updates: safeUpdates,
       });
+      if (typeof io !== "undefined") {
+        io.emit("subscription_updated", updatedSub);
+        io.emit("dashboard_update", { resource: "subscriptions" });
+      }
       res.json(updatedSub);
     } catch (error) {
       console.error("Update Subscription Error:", error);
@@ -3126,6 +3321,10 @@ app.delete(
       await logAudit("DELETE_SUBSCRIPTION", req.user.id || req.user.email, {
         subId: id,
       });
+      if (typeof io !== "undefined") {
+        io.emit("delete_subscriptions", id);
+        io.emit("dashboard_update", { resource: "subscriptions" });
+      }
       res.json({ message: "Subscription deleted successfully" });
     } catch (error) {
       console.error("Delete Subscription Error:", error);
@@ -3420,6 +3619,7 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
       id: updatedItem.id,
       status: updatedItem.status,
     });
+    io.emit("dashboard_update", { resource });
     res.json(updatedItem);
   } catch (error) {
     console.error(`Update error for ${resource}:`, error);
@@ -3464,6 +3664,7 @@ app.delete(
       );
 
       io.emit(`delete_${resource}`, id); // Notify clients
+      io.emit("dashboard_update", { resource });
       res.json({ message: "Deleted successfully" });
     } catch (error) {
       console.error(`Delete error for ${resource}:`, error);

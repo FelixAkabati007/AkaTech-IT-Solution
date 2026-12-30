@@ -1454,5 +1454,78 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(added.some((n) => n.userId === "user-client-1" && /In Progress/i.test(n.title))).toBe(true);
       expect(added.some((n) => n.userId === "user-client-1" && /Deliverable Ready/i.test(n.title))).toBe(true);
     });
+
+    it("notifies admin on new user/client project requests and notifies client when admin declines or responds", async () => {
+      const beforeCount = store.notifications.length;
+
+      // 1. Direct project request creates admin notification
+      const projReqRes = await api("/api/projects", {
+        method: "POST",
+        role: "client",
+        body: {
+          name: "New POS System",
+          email: "client1@example.com",
+          plan: "Restaurant Management System",
+          notes: "Need table ordering and MoMo checkout",
+        },
+      });
+      expect(projReqRes.status).toBe(201);
+      const createdProjId = projReqRes.data.project.id;
+
+      // 2. Signup completion with package creates admin notification
+      const signupRes = await api("/api/signup/complete", {
+        method: "POST",
+        role: "client",
+        body: {
+          email: "client1@example.com",
+          finalData: {
+            name: "Client One",
+            phone: "0240000001",
+            selectedPackage: "School Management System",
+          },
+        },
+      });
+      expect(signupRes.status).toBe(200);
+
+      // 3. Admin declines the project request with a response reason -> notifies client
+      const declineRes = await api(`/api/admin/projects/${createdProjId}`, {
+        method: "PUT",
+        role: "admin",
+        body: {
+          title: "New POS System",
+          clientId: "user-client-1",
+          status: "Declined",
+          adminResponse: "Needs full scope details before kickoff",
+        },
+      });
+      expect(declineRes.status).toBe(200);
+
+      const added = store.notifications.slice(beforeCount);
+      expect(
+        added.some(
+          (n) =>
+            n.target === "admin" &&
+            /New Project Request/i.test(n.title) &&
+            /New POS System/i.test(n.message)
+        )
+      ).toBe(true);
+      expect(
+        added.some(
+          (n) =>
+            n.target === "admin" &&
+            /New User Project Request/i.test(n.title) &&
+            /School Management System/i.test(n.message)
+        )
+      ).toBe(true);
+      expect(
+        added.some(
+          (n) =>
+            n.userId === "user-client-1" &&
+            n.type === "error" &&
+            /Project Request Declined/i.test(n.title) &&
+            /Needs full scope details before kickoff/i.test(n.message)
+        )
+      ).toBe(true);
+    });
   });
 });

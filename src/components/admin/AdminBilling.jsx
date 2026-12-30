@@ -134,12 +134,23 @@ export const AdminBilling = () => {
         fetchAuditLogs();
       };
 
+      const handleInvoiceSync = () => {
+        fetchInvoices();
+        fetchAuditLogs();
+      };
+
       socket.on("new_invoice_request", handleNewRequest);
       socket.on("invoice_paid", handlePaid);
+      socket.on("invoice_created", handleInvoiceSync);
+      socket.on("invoice_updated", handleInvoiceSync);
+      socket.on("invoice_deleted", handleInvoiceSync);
 
       return () => {
         socket.off("new_invoice_request", handleNewRequest);
         socket.off("invoice_paid", handlePaid);
+        socket.off("invoice_created", handleInvoiceSync);
+        socket.off("invoice_updated", handleInvoiceSync);
+        socket.off("invoice_deleted", handleInvoiceSync);
       };
     }
   }, [socket]);
@@ -264,6 +275,8 @@ export const AdminBilling = () => {
 
       if (res.ok) {
         addToast("Invoice approved and sent!", "success");
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+        window.dispatchEvent(new CustomEvent("billingUpdated"));
         fetchInvoices();
       } else {
         addToast("Failed to approve invoice", "error");
@@ -283,6 +296,8 @@ export const AdminBilling = () => {
       });
       if (res.ok) {
         addToast("Invoice deleted", "success");
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+        window.dispatchEvent(new CustomEvent("billingUpdated"));
         fetchInvoices();
       } else {
         addToast("Failed to delete invoice", "error");

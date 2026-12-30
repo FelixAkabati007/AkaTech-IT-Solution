@@ -20,45 +20,60 @@ const getDashboardStats = async () => {
   try {
     const [
       usersCount,
-      activeProjectsCount,
-      pendingTicketsCount,
-      paidInvoices,
-      outstandingInvoices,
+      allProjects,
+      allTickets,
+      allInvoices,
+      allSubscriptions,
     ] = await Promise.all([
       db
         .select({ count: sql`count(*)` })
         .from(users)
         .then((res) => parseInt(res[0].count)),
+      db.select({ status: projects.status }).from(projects),
+      db.select({ status: tickets.status }).from(tickets),
       db
-        .select({ count: sql`count(*)` })
-        .from(projects)
-        .where(
-          sql`LOWER(COALESCE(${projects.status}, '')) NOT IN ('completed', 'rejected')`
-        )
-        .then((res) => parseInt(res[0].count)),
-      db
-        .select({ count: sql`count(*)` })
-        .from(tickets)
-        .where(
-          sql`LOWER(COALESCE(${tickets.status}, '')) NOT IN ('resolved', 'closed')`
-        )
-        .then((res) => parseInt(res[0].count)),
-      db
-        .select()
-        .from(invoices)
-        .where(sql`LOWER(COALESCE(${invoices.status}, '')) = 'paid'`),
-      db
-        .select()
-        .from(invoices)
-        .where(
-          sql`LOWER(COALESCE(${invoices.status}, '')) NOT IN ('paid', 'cancelled')`
-        ),
+        .select({ status: invoices.status, amount: invoices.amount })
+        .from(invoices),
+      db.select({ status: subscriptions.status }).from(subscriptions),
     ]);
+
+    const norm = (val) => String(val || "").trim().toLowerCase();
+
+    const activeProjectsCount = allProjects.filter(
+      (p) => !["completed", "rejected", "declined"].includes(norm(p.status))
+    ).length;
+    const pendingProjectsCount = allProjects.filter(
+      (p) => (norm(p.status) || "pending") === "pending"
+    ).length;
+    const inProgressProjectsCount = allProjects.filter((p) =>
+      ["in-progress", "in progress"].includes(norm(p.status))
+    ).length;
+    const completedProjectsCount = allProjects.filter(
+      (p) => norm(p.status) === "completed"
+    ).length;
+    const declinedProjectsCount = allProjects.filter((p) =>
+      ["rejected", "declined"].includes(norm(p.status))
+    ).length;
+
+    const pendingTicketsCount = allTickets.filter(
+      (t) => !["resolved", "closed"].includes(norm(t.status))
+    ).length;
+    const resolvedTicketsCount = allTickets.filter((t) =>
+      ["resolved", "closed"].includes(norm(t.status))
+    ).length;
 
     const parseAmount = (amount) => {
       const cleanAmount = amount ? amount.replace(/[^0-9.]/g, "") : "0";
       return parseFloat(cleanAmount) || 0;
     };
+
+    const paidInvoices = allInvoices.filter((inv) => norm(inv.status) === "paid");
+    const requestedInvoices = allInvoices.filter(
+      (inv) => norm(inv.status) === "requested"
+    );
+    const outstandingInvoices = allInvoices.filter(
+      (inv) => !["paid", "cancelled"].includes(norm(inv.status))
+    );
 
     const totalRevenue = paidInvoices.reduce(
       (acc, inv) => acc + parseAmount(inv.amount),
@@ -69,12 +84,33 @@ const getDashboardStats = async () => {
       0
     );
 
+    const pendingSubscriptionsCount = allSubscriptions.filter(
+      (s) => (norm(s.status) || "pending") === "pending"
+    ).length;
+    const activeSubscriptionsCount = allSubscriptions.filter(
+      (s) => norm(s.status) === "active"
+    ).length;
+
     return {
       totalUsers: usersCount,
       activeProjects: activeProjectsCount,
+      totalProjects: allProjects.length,
+      pendingProjects: pendingProjectsCount,
+      inProgressProjects: inProgressProjectsCount,
+      completedProjects: completedProjectsCount,
+      declinedProjects: declinedProjectsCount,
       pendingTickets: pendingTicketsCount,
+      totalTickets: allTickets.length,
+      resolvedTickets: resolvedTicketsCount,
       totalRevenue,
       outstandingRevenue,
+      totalInvoices: allInvoices.length,
+      paidInvoicesCount: paidInvoices.length,
+      outstandingInvoicesCount: outstandingInvoices.length,
+      requestedInvoicesCount: requestedInvoices.length,
+      totalSubscriptions: allSubscriptions.length,
+      pendingSubscriptions: pendingSubscriptionsCount,
+      activeSubscriptions: activeSubscriptionsCount,
     };
   } catch (error) {
     console.error("Error in getDashboardStats:", error);

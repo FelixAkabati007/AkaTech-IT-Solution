@@ -1,9 +1,11 @@
-import React, { useState, Suspense, lazy } from "react";
+import React, { useState, useEffect, Suspense, lazy } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { Logo } from "@components/ui/Logo";
 import { ConnectionStatus } from "../shared/ConnectionStatus";
 import { ErrorBoundary } from "../shared/ErrorBoundary";
+import { useSyncStatus as useGlobalSync } from "@components/ui/SyncStatusProvider";
+import { useToast } from "@components/ui/ToastProvider";
 import {
   useSyncStatus,
   SyncStatusIndicator,
@@ -41,10 +43,94 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const { socket } = useGlobalSync() || {};
+  const { addToast } = useToast();
 
   const isFullAdmin = ["admin", "super_admin"].includes(user?.role);
   const isProjectManager = user?.role === "project_manager";
   const isFinance = user?.role === "finance";
+
+  const fetchAdminNotifications = async () => {
+    try {
+      const res = await fetch("/api/notifications", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setNotifications(Array.isArray(data) ? data : []);
+    } catch {
+      // Ignore background fetch error
+    }
+  };
+
+  useEffect(() => {
+    fetchAdminNotifications();
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchAdminNotifications();
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleNotification = (incoming) => {
+      const isForAdmin =
+        incoming?.target === "admin" ||
+        incoming?.recipientId === "admin" ||
+        incoming?.target === "all" ||
+        incoming?.recipientId === "all" ||
+        (user?.id && incoming?.userId === user.id);
+      if (!isForAdmin) return;
+
+      setNotifications((prev) => {
+        if (incoming.id && prev.some((n) => n.id === incoming.id)) return prev;
+        return [{ ...incoming, read: false }, ...prev];
+      });
+      if (incoming.title) {
+        addToast(
+          incoming.message ? `${incoming.title}: ${incoming.message}` : incoming.title,
+          incoming.type === "error" ? "error" : "info"
+        );
+      }
+    };
+
+    socket.on("notification", handleNotification);
+    return () => socket.off("notification", handleNotification);
+  }, [socket, user?.id]);
+
+  const handleMarkNotificationRead = async (id) => {
+    try {
+      await fetch(`/api/notifications/${id}/read`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+    } catch {
+      // Ignore read toggle error
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await fetch("/api/notifications/read-all", {
+        method: "PATCH",
+        credentials: "include",
+      });
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch {
+      // Ignore mark-all error
+    }
+  };
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   const allMenuItems = [
     { id: "dashboard", label: "Operations Overview", subtitle: "Step-by-step daily checklist, GH₵ revenue, and platform health", icon: Icons.LayoutDashboard, roles: ["admin", "super_admin", "project_manager", "finance"] },
@@ -255,6 +341,108 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
 
           <div className="flex items-center gap-4">
             <ConnectionStatus />
+
+            {/* Admin Notifications Bell */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsNotifOpen((prev) => !prev)}
+                aria-expanded={isNotifOpen}
+                aria-haspopup="true"
+                aria-label="Admin notifications"
+                className="relative p-2.5 min-h-[42px] min-w-[42px] rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 text-gray-600 dark:text-gray-300 hover:text-akatech-gold transition-colors flex items-center justify-center"
+              >
+                <Icons.Bell className="w-5 h-5" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-akatech-gold text-black text-[10px] font-bold flex items-center justify-center">
+                    {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              <AnimatePresence>
+                {isNotifOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setIsNotifOpen(false)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 top-full mt-2 w-80 max-w-[90vw] bg-white dark:bg-akatech-card rounded-xl shadow-2xl border border-gray-200 dark:border-white/10 overflow-hidden z-50"
+                    >
+                      <div className="p-3.5 border-b border-gray-200 dark:border-white/5 flex items-center justify-between bg-gray-50 dark:bg-white/5">
+                        <span className="text-xs font-bold uppercase tracking-wider text-gray-900 dark:text-white">
+                          Alerts ({unreadNotificationsCount} unread)
+                        </span>
+                        <div className="flex items-center gap-3">
+                          {unreadNotificationsCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleMarkAllNotificationsRead}
+                              className="text-xs text-akatech-gold hover:underline font-medium"
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                          {isFullAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTab("notifications");
+                                setIsNotifOpen(false);
+                              }}
+                              className="text-xs text-gray-500 hover:text-akatech-gold font-medium"
+                            >
+                              Open Center
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 dark:divide-white/5">
+                        {notifications.length === 0 ? (
+                          <div className="p-6 text-center text-xs text-gray-500">
+                            No notifications yet.
+                          </div>
+                        ) : (
+                          notifications.slice(0, 15).map((notif) => (
+                            <button
+                              key={notif.id}
+                              type="button"
+                              onClick={() => handleMarkNotificationRead(notif.id)}
+                              className={`w-full text-left p-3.5 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors ${
+                                !notif.read ? "bg-akatech-gold/5" : ""
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs font-bold text-gray-900 dark:text-white">
+                                  {notif.title}
+                                </p>
+                                {!notif.read && (
+                                  <span className="w-2 h-2 rounded-full bg-akatech-gold shrink-0 mt-1" />
+                                )}
+                              </div>
+                              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">
+                                {notif.message}
+                              </p>
+                              <p className="text-[10px] text-gray-400 mt-1">
+                                {notif.createdAt
+                                  ? new Date(notif.createdAt).toLocaleString()
+                                  : ""}
+                              </p>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+
             <div className="relative">
               <button
                 onClick={() => setIsProfileOpen(!isProfileOpen)}

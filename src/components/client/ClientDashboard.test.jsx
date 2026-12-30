@@ -79,4 +79,44 @@ describe("ClientDashboard Step-by-Step Guide", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show Quick Guide/i }));
     expect(screen.getByTestId("client-quick-guide")).toBeInTheDocument();
   });
+
+  it("does not mark Pay Your Invoice complete when invoices are missing or deleted", async () => {
+    global.fetch = vi.fn((url) => {
+      if (url.includes("/api/client/projects")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => [
+            {
+              id: "proj-1",
+              name: "Kumbi POS",
+              status: "pending",
+              createdAt: "2026-12-20T10:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/client/invoices")) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      if (url.includes("/api/client/subscriptions")) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      return Promise.resolve({ ok: true, json: async () => [] });
+    });
+
+    render(
+      <ClientDashboard
+        user={{ name: "Ama", email: "ama@example.com" }}
+        setActiveTab={vi.fn()}
+      />
+    );
+
+    expect(
+      await screen.findByText("Your Step-by-Step Launch Guide")
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 of 4 steps complete")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Your invoice balance is clear and verified.")
+    ).not.toBeInTheDocument();
+  });
 });
