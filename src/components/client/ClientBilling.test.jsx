@@ -504,4 +504,67 @@ describe("ClientBilling", () => {
       screen.getByLabelText(/MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i)
     ).toBeInTheDocument();
   });
+
+  it("allows paying a priced Requested invoice row directly and transitions it to Pending Verification", async () => {
+    const baseFetch = global.fetch;
+    global.fetch = vi.fn((url, options) => {
+      if (url.includes("/client/invoices") && !url.includes("pay")) {
+        return Promise.resolve({
+          ok: true,
+          headers: { get: () => "application/json" },
+          json: () =>
+            Promise.resolve([
+              {
+                id: "req-uuid-1",
+                referenceNumber: "REQ-20261230-2F34",
+                projectId: 101,
+                createdAt: "2026-12-30T00:00:00.000Z",
+                dueDate: null,
+                amount: 6500.0,
+                status: "requested",
+                description: "Business Website",
+              },
+            ]),
+        });
+      }
+      if (url.includes("/pay")) {
+        return Promise.resolve({
+          ok: true,
+          headers: { get: () => "application/json" },
+          json: () =>
+            Promise.resolve({
+              message: "Payment reference submitted for admin verification",
+              invoice: {
+                id: "req-uuid-1",
+                referenceNumber: "REQ-20261230-2F34",
+                status: "Pending Verification",
+              },
+            }),
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    render(<ClientBilling user={mockUser} />);
+
+    const reqRowCell = (await screen.findAllByText("REQ-20261230-2F34"))[0];
+    fireEvent.click(reqRowCell);
+
+    const modal = await screen.findByTestId("payment-methods-modal");
+    expect(modal).toBeInTheDocument();
+
+    const momoInput = screen.getByLabelText(
+      /MTN MoMo Transaction ID \/ Reference \(11 Digits\)/i
+    );
+    fireEvent.change(momoInput, { target: { value: "41827593012" } });
+    fireEvent.submit(momoInput.closest("form"));
+
+    await waitFor(() => {
+      expect(mockAddToast).toHaveBeenCalledWith(
+        "Payment reference submitted! Admin will verify shortly.",
+        "success"
+      );
+    });
+    expect(screen.getAllByText("Pending Verification").length).toBeGreaterThan(0);
+  });
 });

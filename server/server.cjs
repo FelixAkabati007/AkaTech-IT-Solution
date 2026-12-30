@@ -2468,10 +2468,20 @@ app.post(
       }
 
       const currentStatus = (invoice.status || "").toLowerCase();
-      if (currentStatus === "requested" || currentStatus === "draft") {
+      if (currentStatus === "draft") {
         return res
           .status(400)
-          .json({ error: "Invoice must be approved by admin before payment." });
+          .json({ error: "Draft invoices cannot be paid." });
+      }
+      if (currentStatus === "requested" && parseFloat(invoice.amount || 0) <= 0) {
+        return res
+          .status(400)
+          .json({ error: "Invoice price must be confirmed by admin before payment." });
+      }
+      if (currentStatus === "pending verification") {
+        return res
+          .status(400)
+          .json({ error: "Payment reference is already submitted and pending admin verification." });
       }
       if (currentStatus === "paid") {
         return res.status(400).json({ error: "Invoice is already paid." });
@@ -2523,35 +2533,40 @@ app.post(
         ? `${currentDesc} | ${paymentNote}`
         : paymentNote;
 
+      const isVerificationFlow = currentStatus === "requested";
+      const nextStatus = isVerificationFlow ? "Pending Verification" : "Paid";
+
       const updatedInvoice = await dal.updateInvoice(invoice.id, {
-        status: "Paid",
+        status: nextStatus,
         description: encrypt(newDesc),
         updatedAt: new Date(),
       });
 
-      // Activate Subscription if Invoice is Paid
-      const subscriptions = await dal.getSubscriptionsByUserId(req.user.id);
-      const pendingSub = subscriptions.find((s) => s.status === "pending");
-      if (pendingSub) {
-        await dal.updateSubscription(pendingSub.id, {
-          status: "active",
-          startDate: new Date(),
-        });
+      if (!isVerificationFlow) {
+        // Activate Subscription if Invoice is Paid
+        const subscriptions = await dal.getSubscriptionsByUserId(req.user.id);
+        const pendingSub = subscriptions.find((s) => s.status === "pending");
+        if (pendingSub) {
+          await dal.updateSubscription(pendingSub.id, {
+            status: "active",
+            startDate: new Date(),
+          });
 
-        const subNotif = await dal.createNotification({
-          userId: req.user.id,
-          target: "user",
-          title: "Subscription Activated",
-          message: `Your subscription to ${pendingSub.plan} is now active.`,
-          readBy: [],
-        });
-        if (subNotif && typeof io !== "undefined") {
-          io.emit("notification", { ...subNotif, type: "success" });
+          const subNotif = await dal.createNotification({
+            userId: req.user.id,
+            target: "user",
+            title: "Subscription Activated",
+            message: `Your subscription to ${pendingSub.plan} is now active.`,
+            readBy: [],
+          });
+          if (subNotif && typeof io !== "undefined") {
+            io.emit("notification", { ...subNotif, type: "success" });
+          }
         }
       }
 
       if (typeof io !== "undefined") {
-        io.emit("invoice_paid", {
+        io.emit(isVerificationFlow ? "invoice_updated" : "invoice_paid", {
           ...updatedInvoice,
           description: newDesc,
           user: { name: req.user.name, email: req.user.email },
@@ -2564,29 +2579,40 @@ app.post(
           .createNotification({
             userId: null,
             target: "admin",
-            title: "Invoice Payment Received",
-            message: `${req.user.name || req.user.email} paid ${invoice.referenceNumber || invoice.id} via ${method.toUpperCase()}.`,
+            title: isVerificationFlow
+              ? "Payment Verification Requested"
+              : "Invoice Payment Received",
+            message: isVerificationFlow
+              ? `${req.user.name || req.user.email} submitted ${method.toUpperCase()} payment (${paymentNote}) for ${invoice.referenceNumber || invoice.id}. Review in Billing to confirm.`
+              : `${req.user.name || req.user.email} paid ${invoice.referenceNumber || invoice.id} via ${method.toUpperCase()}.`,
             readBy: [],
           })
           .catch(() => null);
         if (adminPayNotif && typeof io !== "undefined") {
           io.emit("notification", {
             ...adminPayNotif,
-            type: "success",
+            type: isVerificationFlow ? "info" : "success",
             recipientId: "admin",
           });
         }
       }
 
-      await logAudit("INVOICE_PAID", req.user.id, {
-        invoiceId: invoice.id,
-        amount: invoice.amount,
-        method,
-        reference: reference || null,
-      });
+      await logAudit(
+        isVerificationFlow ? "INVOICE_PAYMENT_SUBMITTED" : "INVOICE_PAID",
+        req.user.id,
+        {
+          invoiceId: invoice.id,
+          amount: invoice.amount,
+          method,
+          reference: reference || null,
+          status: nextStatus,
+        },
+      );
 
       res.json({
-        message: "Payment processed successfully",
+        message: isVerificationFlow
+          ? "Payment reference submitted for admin verification"
+          : "Payment processed successfully",
         invoice: { ...updatedInvoice, description: newDesc },
       });
     } catch (error) {
@@ -2750,9 +2776,66 @@ app.patch(
         safeUpdates.dueDate = null;
       }
 
+      const existingInvoice =
+        typeof dal.getInvoiceById === "function"
+          ? await dal.getInvoiceById(id).catch(() => null)
+          : null;
+
       const updatedInvoice = await dal.updateInvoice(id, safeUpdates);
       if (!updatedInvoice) {
         return res.status(404).json({ error: "Invoice not found" });
+      }
+
+      const prevStatusLower = String(existingInvoice?.status || "").toLowerCase();
+      const nextStatusLower = String(updatedInvoice.status || "").toLowerCase();
+
+      if (
+        nextStatusLower === "paid" &&
+        prevStatusLower !== "paid" &&
+        updatedInvoice.userId &&
+        typeof dal.getSubscriptionsByUserId === "function"
+      ) {
+        const clientSubs = await dal
+          .getSubscriptionsByUserId(updatedInvoice.userId)
+          .catch(() => []);
+        const pendingSub = clientSubs.find((s) => s.status === "pending");
+        if (pendingSub) {
+          await dal
+            .updateSubscription(pendingSub.id, {
+              status: "active",
+              startDate: new Date(),
+            })
+            .catch(() => null);
+        }
+      }
+
+      if (
+        updatedInvoice.userId &&
+        nextStatusLower !== prevStatusLower &&
+        (nextStatusLower === "sent" || nextStatusLower === "paid") &&
+        typeof dal.createNotification === "function"
+      ) {
+        const clientNotif = await dal
+          .createNotification({
+            userId: updatedInvoice.userId,
+            target: "user",
+            title:
+              nextStatusLower === "paid"
+                ? "Payment Confirmed"
+                : "Invoice Ready for Payment",
+            message:
+              nextStatusLower === "paid"
+                ? `Your payment for invoice ${updatedInvoice.referenceNumber || updatedInvoice.id} has been verified and confirmed.`
+                : `Invoice ${updatedInvoice.referenceNumber || updatedInvoice.id} (GH₵ ${updatedInvoice.amount}) has been approved and sent. Click it in Billing to pay.`,
+            readBy: [],
+          })
+          .catch(() => null);
+        if (clientNotif && typeof io !== "undefined") {
+          io.emit("notification", {
+            ...clientNotif,
+            type: nextStatusLower === "paid" ? "success" : "info",
+          });
+        }
       }
 
       await logAudit("UPDATE_INVOICE", req.user.id || req.user.email, {
@@ -2760,7 +2843,7 @@ app.patch(
         changes: Object.keys(safeUpdates).join(", "),
       });
 
-      io.emit("invoice_updated", updatedInvoice);
+      io.emit(nextStatusLower === "paid" ? "invoice_paid" : "invoice_updated", updatedInvoice);
       io.emit("dashboard_update", { resource: "invoices" });
       res.json({
         ...updatedInvoice,

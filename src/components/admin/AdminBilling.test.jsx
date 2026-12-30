@@ -281,4 +281,71 @@ describe("AdminBilling Component", () => {
       );
     });
   });
+
+  it("renders Approve & Send for Requested invoices and Confirm Paid for Pending Verification invoices", async () => {
+    global.fetch.mockImplementation((url, options) => {
+      if (url.includes("/api/admin/invoices") && (!options || !options.method)) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve([
+              {
+                id: "inv-req-1",
+                referenceNumber: "REQ-20261230-2F34",
+                amount: 6500,
+                status: "requested",
+                createdAt: new Date().toISOString(),
+                description: "Requested Business Website",
+              },
+              {
+                id: "inv-ver-1",
+                referenceNumber: "REQ-20261230-9999",
+                amount: 8500,
+                status: "Pending Verification",
+                createdAt: new Date().toISOString(),
+                description: "Paid via MOMO. Ref: 41827593012",
+              },
+            ]),
+        });
+      }
+      if (url.includes("/api/admin/invoices/") && options?.method === "PATCH") {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ id: "inv-updated", status: "Paid" }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    render(<AdminBilling />);
+
+    const approveSendBtn = await screen.findByRole("button", {
+      name: /Approve & Send/i,
+    });
+    const confirmPaidBtn = await screen.findByRole("button", {
+      name: /Confirm Paid/i,
+    });
+
+    fireEvent.click(approveSendBtn);
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/admin/invoices/inv-req-1",
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.stringContaining(`"status":"Sent"`),
+        })
+      );
+    });
+
+    fireEvent.click(confirmPaidBtn);
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/admin/invoices/inv-ver-1",
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.stringContaining(`"status":"Paid"`),
+        })
+      );
+    });
+  });
 });

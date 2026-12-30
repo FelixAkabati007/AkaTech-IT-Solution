@@ -101,10 +101,11 @@ export const ClientBilling = ({ user }) => {
       }
 
       const mapped = invData.map((inv) => {
-        const rawStatus = (inv.status || "unpaid").toLowerCase();
+        const rawStatus = (inv.status || "unpaid").toLowerCase().trim();
         let status =
           rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
         if (["sent", "issued", "due"].includes(rawStatus)) status = "Unpaid";
+        if (rawStatus === "pending verification") status = "Pending Verification";
 
         return {
           uuid: inv.id,
@@ -465,7 +466,8 @@ export const ClientBilling = ({ user }) => {
   };
 
   const isPayableInvoice = (invoice) =>
-    ["Unpaid", "Sent", "Overdue", "Issued", "Due"].includes(invoice?.status);
+    ["Unpaid", "Sent", "Overdue", "Issued", "Due"].includes(invoice?.status) ||
+    (invoice?.status === "Requested" && Number(invoice?.amount || 0) > 0);
 
   const payableInvoices = useMemo(
     () => invoices.filter(isPayableInvoice),
@@ -485,9 +487,16 @@ export const ClientBilling = ({ user }) => {
       handlePayNow(invoice);
       return;
     }
+    if (invoice.status === "Pending Verification") {
+      addToast(
+        `Payment reference for Invoice #${invoice.id} is submitted and awaiting admin verification.`,
+        "info",
+      );
+      return;
+    }
     if (invoice.status === "Requested" || invoice.status === "Draft") {
       addToast(
-        `Invoice #${invoice.id} is awaiting admin confirmation. Once sent, click it to choose a payment method.`,
+        `Invoice #${invoice.id} is awaiting admin price confirmation. Once set or sent, click it to pay.`,
         "info",
       );
       return;
@@ -566,14 +575,24 @@ export const ClientBilling = ({ user }) => {
       const data = await res.json();
 
       if (res.ok) {
+        const nextStatus =
+          data?.invoice?.status ||
+          (paymentInvoice.status === "Requested"
+            ? "Pending Verification"
+            : "Paid");
         const updatedInvoices = invoices.map((inv) =>
           (inv.uuid || inv.id) === targetInvoiceId
-            ? { ...inv, status: "Paid" }
+            ? { ...inv, status: nextStatus }
             : inv,
         );
         setInvoices(updatedInvoices);
 
-        addToast("Payment successful!", "success");
+        addToast(
+          nextStatus === "Pending Verification"
+            ? "Payment reference submitted! Admin will verify shortly."
+            : "Payment successful!",
+          "success",
+        );
         window.dispatchEvent(new CustomEvent("billingUpdated"));
         window.dispatchEvent(new CustomEvent("dashboardUpdated"));
         setIsPaymentModalOpen(false);
@@ -596,6 +615,8 @@ export const ClientBilling = ({ user }) => {
     switch (status) {
       case "Paid":
         return "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400";
+      case "Pending Verification":
+        return "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300";
       case "Unpaid":
       case "Sent": // Treat Sent as Unpaid for color
         return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400";
@@ -815,9 +836,13 @@ export const ClientBilling = ({ user }) => {
               Ready to pay #{payableInvoices[0].id} (GH₵{" "}
               {payableInvoices[0].amount.toFixed(2)})
             </span>
+          ) : invoices.some((inv) => inv.status === "Pending Verification") ? (
+            <span className="text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/20 px-3 py-1 rounded-full border border-indigo-200 dark:border-indigo-800/40 self-start sm:self-center">
+              Payment reference submitted — awaiting admin verification
+            </span>
           ) : invoices.some((inv) => inv.status === "Requested") ? (
             <span className="text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-800/40 self-start sm:self-center">
-              Invoice pending approval — payment unlocks once sent
+              Invoice pending price confirmation — payment unlocks once priced or sent
             </span>
           ) : (
             <span className="text-xs text-gray-500 dark:text-gray-400">
@@ -1588,12 +1613,20 @@ export const ClientBilling = ({ user }) => {
                             Pay
                           </button>
                         )}
-                        {invoice.status === "Requested" && (
+                        {!payable && invoice.status === "Requested" && (
                           <span
                             className="text-xs text-gray-500 italic mr-2"
-                            title="Waiting for admin approval"
+                            title="Waiting for admin price confirmation"
                           >
                             Pending Approval
+                          </span>
+                        )}
+                        {invoice.status === "Pending Verification" && (
+                          <span
+                            className="text-xs text-indigo-600 dark:text-indigo-300 font-medium mr-2"
+                            title="Payment reference submitted for admin verification"
+                          >
+                            Awaiting Verification
                           </span>
                         )}
                         <button

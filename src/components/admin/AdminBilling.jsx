@@ -294,6 +294,32 @@ export const AdminBilling = () => {
     }
   };
 
+  const handleConfirmPaid = async (invoice) => {
+    try {
+      const res = await fetch(`/api/admin/invoices/${invoice.uuid}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          status: "Paid",
+        }),
+      });
+
+      if (res.ok) {
+        addToast(`Payment verified and confirmed for ${invoice.id}!`, "success");
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+        window.dispatchEvent(new CustomEvent("billingUpdated"));
+        fetchInvoices();
+      } else {
+        addToast("Failed to confirm payment", "error");
+      }
+    } catch (e) {
+      addToast("Error confirming payment", "error");
+    }
+  };
+
   const handleDeleteInvoice = async (uuid) => {
     if (!window.confirm("Are you sure you want to delete this invoice?"))
       return;
@@ -457,6 +483,7 @@ export const AdminBilling = () => {
         >
           <option value="all">All Statuses</option>
           <option value="Requested">Requested</option>
+          <option value="Pending Verification">Pending Verification</option>
           <option value="Draft">Draft</option>
           <option value="Sent">Sent</option>
           <option value="Paid">Paid</option>
@@ -595,6 +622,8 @@ export const AdminBilling = () => {
                       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
                         invoice.status === "Paid"
                           ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                          : invoice.status === "Pending Verification"
+                          ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300"
                           : invoice.status === "Overdue"
                           ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
                           : "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
@@ -604,14 +633,27 @@ export const AdminBilling = () => {
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex justify-end items-center gap-2">
                       {invoice.status === "Requested" && (
                         <button
+                          type="button"
                           onClick={() => handleApprove(invoice)}
-                          className="text-green-500 hover:text-green-700 transition-colors"
-                          title="Approve Request"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white text-xs font-bold whitespace-nowrap transition-colors"
+                          title="Approve Request and Send to Client"
                         >
-                          <Icons.CheckCircle className="w-4 h-4" />
+                          <Icons.CheckCircle className="w-3.5 h-3.5" />
+                          Approve &amp; Send
+                        </button>
+                      )}
+                      {invoice.status === "Pending Verification" && (
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmPaid(invoice)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-bold whitespace-nowrap transition-colors shadow-sm"
+                          title="Verify Reference and Mark Invoice Paid"
+                        >
+                          <Icons.CheckCircle className="w-3.5 h-3.5" />
+                          Confirm Paid
                         </button>
                       )}
                       <button
@@ -879,6 +921,7 @@ export const AdminBilling = () => {
                   }
                 >
                   <option value="Requested">Requested</option>
+                  <option value="Pending Verification">Pending Verification</option>
                   <option value="Draft">Draft</option>
                   <option value="Sent">Sent</option>
                   <option value="Paid">Paid</option>

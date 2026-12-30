@@ -1653,6 +1653,39 @@ describe("Cross-Role RBAC & Workflow API", () => {
       });
       expect(pkgReq.status).toBe(201);
       expect(pkgReq.data.invoice.amount).toBe("10000");
+
+      // Submitting 11-digit MoMo ref on a priced requested invoice moves it to Pending Verification
+      const reqInvId = pkgReq.data.invoice.id;
+      const submitRef = await api(`/api/client/invoices/${reqInvId}/pay`, {
+        method: "POST",
+        role: "client",
+        body: { method: "momo", reference: "41827593012" },
+      });
+      expect(submitRef.status).toBe(200);
+      expect(submitRef.data.invoice.status).toBe("Pending Verification");
+
+      // Duplicate submission while Pending Verification is blocked
+      const dupRef = await api(`/api/client/invoices/${reqInvId}/pay`, {
+        method: "POST",
+        role: "client",
+        body: { method: "momo", reference: "41827593099" },
+      });
+      expect(dupRef.status).toBe(400);
+
+      // Admin confirms payment -> marks Paid and notifies client
+      const beforeNotifs = store.notifications.length;
+      const confirmPaid = await api(`/api/admin/invoices/${reqInvId}`, {
+        method: "PATCH",
+        role: "admin",
+        body: { status: "Paid" },
+      });
+      expect(confirmPaid.status).toBe(200);
+      expect(confirmPaid.data.status).toBe("Paid");
+      expect(
+        store.notifications
+          .slice(beforeNotifs)
+          .some((n) => n.userId === "user-client-1" && /Payment Confirmed/i.test(n.title))
+      ).toBe(true);
     });
   });
 });
