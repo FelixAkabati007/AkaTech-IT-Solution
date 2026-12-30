@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Icons } from "@components/ui/Icons";
 import { GuidedStepBar } from "../shared/GuidedStepBar";
+import {
+  ClientQuickGuide,
+  getClientGuideStorageKey,
+} from "./ClientQuickGuide";
 
 export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
   const [stats, setStats] = useState({
@@ -12,6 +16,31 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
   const [projects, setProjects] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [showQuickGuide, setShowQuickGuide] = useState(() => {
+    try {
+      return localStorage.getItem(getClientGuideStorageKey(user)) !== "1";
+    } catch {
+      return true;
+    }
+  });
+
+  const handleDismissQuickGuide = () => {
+    setShowQuickGuide(false);
+    try {
+      localStorage.setItem(getClientGuideStorageKey(user), "1");
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  };
+
+  const handleOpenQuickGuide = () => {
+    setShowQuickGuide(true);
+    try {
+      localStorage.removeItem(getClientGuideStorageKey(user));
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  };
 
   useEffect(() => {
     if (!user?.email) return;
@@ -251,6 +280,15 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
         </div>
         {setActiveTab && (
           <div className="flex flex-wrap gap-3 shrink-0">
+            {!showQuickGuide && (
+              <button
+                type="button"
+                onClick={handleOpenQuickGuide}
+                className="px-4 py-2.5 rounded-xl border border-akatech-gold/40 text-xs font-bold uppercase tracking-wider text-akatech-goldDark dark:text-akatech-gold hover:bg-akatech-gold/10 transition-colors cursor-pointer"
+              >
+                Show Quick Guide
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab("projects")}
@@ -268,6 +306,15 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
           </div>
         )}
       </div>
+
+      {/* First-Time Client Walkthrough */}
+      {showQuickGuide && (
+        <ClientQuickGuide
+          isFirstTime={true}
+          onDismiss={handleDismissQuickGuide}
+          onNavigate={setActiveTab}
+        />
+      )}
 
       {/* Step-by-Step Guide */}
       {hasLoaded && (

@@ -70,5 +70,13 @@ describe("ClientDashboard Step-by-Step Guide", () => {
     await waitFor(() => {
       expect(setActiveTab).toHaveBeenCalledWith("billing");
     });
+
+    // First-time walkthrough shows, dismisses cleanly, and can be reopened
+    expect(screen.getByTestId("client-quick-guide")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Got It, Hide Guide/i }));
+    expect(screen.queryByTestId("client-quick-guide")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Show Quick Guide/i }));
+    expect(screen.getByTestId("client-quick-guide")).toBeInTheDocument();
   });
 });

@@ -78,7 +78,7 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
       case "projects":
         return <AdminProjects />;
       case "subscriptions":
-        return <AdminSubscriptions />;
+        return <AdminSubscriptions onNavigateTab={setActiveTab} />;
       case "billing":
         return <AdminBilling />;
       case "support":

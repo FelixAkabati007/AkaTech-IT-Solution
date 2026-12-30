@@ -5,7 +5,7 @@ import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
 
 const API_URL = "/api";
 
-export const AdminSubscriptions = () => {
+export const AdminSubscriptions = ({ onNavigateTab }) => {
   const [subscriptions, setSubscriptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -13,6 +13,7 @@ export const AdminSubscriptions = () => {
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
   const [notification, setNotification] = useState(null);
+  const [approvalResult, setApprovalResult] = useState(null);
   const [token, setToken] = useState(localStorage.getItem("adminToken"));
   const [processingId, setProcessingId] = useState(null);
 
@@ -172,6 +173,13 @@ export const AdminSubscriptions = () => {
                 `Approved & Invoice ${invData.referenceNumber} generated`,
                 "success"
               );
+              setApprovalResult({
+                clientName: sub.userName || sub.userEmail || "Client",
+                plan: sub.plan,
+                invoiceRef: invData.referenceNumber,
+                projectName: project.name || `${sub.plan} Project`,
+                invoiceOk: true,
+              });
               invoiceCreated = true;
             } else {
               throw new Error("Invoice generation failed");
@@ -184,6 +192,13 @@ export const AdminSubscriptions = () => {
                 "Approved but invoice generation failed. Please try manually.",
                 "error"
               );
+              setApprovalResult({
+                clientName: sub.userName || sub.userEmail || "Client",
+                plan: sub.plan,
+                invoiceRef: null,
+                projectName: project.name || `${sub.plan} Project`,
+                invoiceOk: false,
+              });
             } else {
               // Exponential backoff: 1s, 2s, 4s...
               await new Promise((r) =>
@@ -194,6 +209,13 @@ export const AdminSubscriptions = () => {
         }
       } else {
         showNotification("Approved (No Project Created)", "success");
+        setApprovalResult({
+          clientName: sub.userName || sub.userEmail || "Client",
+          plan: sub.plan,
+          invoiceRef: null,
+          projectName: null,
+          invoiceOk: false,
+        });
       }
 
       fetchSubscriptions();
@@ -352,6 +374,58 @@ export const AdminSubscriptions = () => {
           }`}
         >
           {notification.message}
+        </div>
+      )}
+
+      {approvalResult && (
+        <div
+          data-testid="approval-workflow-banner"
+          className="p-5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-700/50 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm"
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+              <span>1-Click Approval Complete</span>
+              <span aria-hidden="true">•</span>
+              <span>{approvalResult.clientName}</span>
+            </div>
+            <p className="text-sm font-bold text-gray-900 dark:text-white">
+              ✓ Subscription Approved ({approvalResult.plan}) →{" "}
+              {approvalResult.invoiceOk && approvalResult.invoiceRef
+                ? `✓ Invoice ${approvalResult.invoiceRef} Sent`
+                : "Invoice Pending Manual Retry"}{" "}
+              {approvalResult.projectName
+                ? `→ ✓ Project "${approvalResult.projectName}" Ready`
+                : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onNavigateTab && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("projects")}
+                  className="px-3.5 py-2 rounded-lg bg-akatech-gold text-black text-xs font-bold uppercase tracking-wider hover:bg-akatech-goldDark hover:text-white transition-colors cursor-pointer"
+                >
+                  Open Project Pipeline →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("billing")}
+                  className="px-3.5 py-2 rounded-lg bg-white dark:bg-white/10 border border-emerald-300 dark:border-white/15 text-xs font-bold uppercase tracking-wider text-gray-800 dark:text-gray-200 hover:border-akatech-gold transition-colors cursor-pointer"
+                >
+                  View Invoices →
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setApprovalResult(null)}
+              aria-label="Dismiss approval summary"
+              className="p-2 text-gray-500 hover:text-gray-900 dark:hover:text-white cursor-pointer"
+            >
+              <Icons.X size={16} />
+            </button>
+          </div>
         </div>
       )}
 

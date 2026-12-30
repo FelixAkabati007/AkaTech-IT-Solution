@@ -2,12 +2,14 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
+import { ClientQuickGuide } from "./ClientQuickGuide";
 
 export const ClientSupport = ({ user }) => {
   const { addToast } = useToast();
   const [tickets, setTickets] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [showPortalGuide, setShowPortalGuide] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [replyMessage, setReplyMessage] = useState("");
   const [newTicket, setNewTicket] = useState({
@@ -140,13 +142,30 @@ export const ClientSupport = ({ user }) => {
         <h2 className="text-2xl font-serif text-gray-900 dark:text-white">
           Support Tickets
         </h2>
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="px-4 py-2 bg-akatech-gold text-white text-sm font-bold uppercase tracking-widest hover:bg-akatech-goldDark transition-colors flex items-center gap-2 rounded-lg"
-        >
-          <Icons.Plus className="w-4 h-4" /> New Ticket
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPortalGuide((prev) => !prev)}
+            className="px-4 py-2 border border-gray-200 dark:border-white/15 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:border-akatech-gold hover:text-akatech-gold transition-colors flex items-center gap-2 rounded-lg cursor-pointer"
+          >
+            <Icons.Info className="w-4 h-4 text-akatech-gold" />
+            {showPortalGuide ? "Hide Quick Guide" : "Show Quick Guide"}
+          </button>
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="px-4 py-2 bg-akatech-gold text-white text-sm font-bold uppercase tracking-widest hover:bg-akatech-goldDark transition-colors flex items-center gap-2 rounded-lg"
+          >
+            <Icons.Plus className="w-4 h-4" /> New Ticket
+          </button>
+        </div>
       </div>
+
+      {showPortalGuide && (
+        <ClientQuickGuide
+          isFirstTime={false}
+          onDismiss={() => setShowPortalGuide(false)}
+        />
+      )}
 
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[200px]">

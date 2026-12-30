@@ -1390,5 +1390,35 @@ describe("Cross-Role RBAC & Workflow API", () => {
         expect(res.data.invoice.projectId).toBe(res.data.project.id);
       }
     });
+
+    it("automatically creates client notifications when admin updates project stage or attaches deliverables", async () => {
+      const beforeCount = store.notifications.length;
+
+      const stageRes = await api("/api/admin/projects/proj-1", {
+        method: "PUT",
+        role: "admin",
+        body: {
+          title: "Client One Site",
+          clientId: "user-client-1",
+          description: "Moved into active engineering",
+          status: "In Progress",
+        },
+      });
+      expect(stageRes.status).toBe(200);
+
+      const delivRes = await api("/api/projects/proj-1/deliverables", {
+        method: "POST",
+        role: "admin",
+        body: {
+          name: "Staging Preview Link",
+          url: "https://staging.example.com",
+        },
+      });
+      expect(delivRes.status).toBe(201);
+
+      const added = store.notifications.slice(beforeCount);
+      expect(added.some((n) => n.userId === "user-client-1" && /In Progress/i.test(n.title))).toBe(true);
+      expect(added.some((n) => n.userId === "user-client-1" && /Deliverable Ready/i.test(n.title))).toBe(true);
+    });
   });
 });

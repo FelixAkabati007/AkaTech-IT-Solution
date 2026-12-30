@@ -1358,6 +1358,10 @@ app.put(
     const { id } = req.params;
     const { title, clientId, description, status } = req.body;
     try {
+      const existingProject =
+        typeof dal.getProjectById === "function"
+          ? await dal.getProjectById(id).catch(() => null)
+          : null;
       const cleanNotes = description !== undefined ? xss(description) : undefined;
       const updates = {
         name: title !== undefined ? xss(title) : undefined,
@@ -1375,6 +1379,29 @@ app.put(
         projectId: id,
         status: updatedProject.status,
       });
+
+      if (updatedProject.userId && typeof dal.createNotification === "function") {
+        const statusChanged =
+          existingProject && existingProject.status !== updatedProject.status;
+        const notif = await dal
+          .createNotification({
+            userId: updatedProject.userId,
+            target: "user",
+            title: statusChanged
+              ? `Project Stage Updated: ${updatedProject.status}`
+              : `Project Updated: ${updatedProject.name}`,
+            message: statusChanged
+              ? `Your project "${updatedProject.name}" moved to ${updatedProject.status}.`
+              : `Details for your project "${updatedProject.name}" were updated by our team.`,
+            type: "project_update",
+            read: false,
+          })
+          .catch(() => null);
+        if (notif && typeof io !== "undefined") {
+          io.emit("notification", notif);
+        }
+      }
+
       res.json({
         ...updatedProject,
         notes: updatedProject.notes ? decrypt(updatedProject.notes) : "",
@@ -1462,6 +1489,26 @@ app.post(
         fileId: newFile.id,
         fileName: newFile.name,
       });
+
+      if (
+        isManager &&
+        project.userId &&
+        typeof dal.createNotification === "function"
+      ) {
+        const notif = await dal
+          .createNotification({
+            userId: project.userId,
+            target: "user",
+            title: "New Project Deliverable Ready",
+            message: `"${newFile.name}" has been attached to your project "${project.name || "Workspace"}".`,
+            type: "project_deliverable",
+            read: false,
+          })
+          .catch(() => null);
+        if (notif && typeof io !== "undefined") {
+          io.emit("notification", notif);
+        }
+      }
 
       res.status(201).json({
         deliverable: newFile,
