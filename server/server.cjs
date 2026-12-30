@@ -574,9 +574,15 @@ const PLAN_PRICING_MAP = {
   "Restaurant Management System": 8500,
   "School Management System": 10000,
   "Learning Management System": 15000,
+  "Custom Enterprise Solution": 15000,
+  "Learning Management Systems (LMS)": 15000,
+  "Restaurant Management System and POS": 8500,
+  "School Website and Management System": 10000,
   "Startup Identity": 2500,
   "Enterprise Growth": 6500,
   "Premium Commerce": 12000,
+  "Business Pro": 3500,
+  "Essential Growth": 2000,
   Starter: 2000,
   Professional: 5000,
   Enterprise: 15000,
@@ -585,13 +591,16 @@ const PLAN_PRICING_MAP = {
 
 const resolvePlanPrice = async (planName) => {
   if (!planName || typeof planName !== "string") return 0;
+  const trimmed = planName.trim();
+  if (!trimmed) return 0;
+  const lower = trimmed.toLowerCase();
 
-  if (Object.prototype.hasOwnProperty.call(PLAN_PRICING_MAP, planName)) {
-    return PLAN_PRICING_MAP[planName];
+  if (Object.prototype.hasOwnProperty.call(PLAN_PRICING_MAP, trimmed)) {
+    return PLAN_PRICING_MAP[trimmed];
   }
 
   for (const [key, price] of Object.entries(PLAN_PRICING_MAP)) {
-    if (planName.includes(key)) {
+    if (key.toLowerCase() === lower) {
       return price;
     }
   }
@@ -608,9 +617,26 @@ const resolvePlanPrice = async (planName) => {
   if (options.length === 0) options = PROJECT_TYPES;
 
   for (const cat of options) {
-    const item = cat.items?.find((i) => i.name === planName);
-    if (item && typeof item.price === "number") {
-      return item.price;
+    const item = cat.items?.find(
+      (i) => i?.name && i.name.toLowerCase() === lower,
+    );
+    if (item && Number(item.price) > 0) {
+      return Number(item.price);
+    }
+  }
+
+  for (const cat of PROJECT_TYPES) {
+    const item = cat.items?.find(
+      (i) => i?.name && i.name.toLowerCase() === lower,
+    );
+    if (item && Number(item.price) > 0) {
+      return Number(item.price);
+    }
+  }
+
+  for (const [key, price] of Object.entries(PLAN_PRICING_MAP)) {
+    if (lower.includes(key.toLowerCase())) {
+      return price;
     }
   }
 
@@ -2119,11 +2145,31 @@ app.post("/api/invoices/request", authenticateToken, async (req, res) => {
   const referenceNumber = `REQ-${dateStr}-${randomSuffix}`;
 
   try {
+    let resolvedAmount = Number(amount);
+    if (!Number.isFinite(resolvedAmount) || resolvedAmount <= 0) {
+      resolvedAmount = 0;
+      if (projectId && typeof dal.getProjectById === "function") {
+        const linkedProject = await dal.getProjectById(projectId).catch(() => null);
+        if (linkedProject) {
+          resolvedAmount = await resolvePlanPrice(linkedProject.plan || linkedProject.name);
+        }
+      }
+      if (resolvedAmount <= 0 && typeof message === "string") {
+        const typeMatch = message.match(/^\[Project Type:\s*(.*?)\]/i);
+        if (typeMatch?.[1]) {
+          resolvedAmount = await resolvePlanPrice(typeMatch[1].trim());
+        }
+      }
+      if (resolvedAmount <= 0 && typeof subject === "string") {
+        resolvedAmount = await resolvePlanPrice(subject);
+      }
+    }
+
     const newInvoice = await dal.createInvoice({
       referenceNumber,
       userId: req.user.id,
       projectId: projectId || null,
-      amount: amount ? amount.toString() : "0.00",
+      amount: resolvedAmount > 0 ? resolvedAmount.toString() : "0.00",
       status: "requested",
       description: encrypt(xss(message)),
       dueDate: null,
@@ -3196,11 +3242,28 @@ app.post("/api/logout", async (req, res) => {
 app.get("/api/projects/options", async (req, res) => {
   try {
     const options = await dal.getSystemSetting("project_options");
-    if (options && options.value) {
-      return res.json(options.value);
-    }
-    // Fallback to constants
-    res.json(PROJECT_TYPES);
+    const rawList =
+      options && Array.isArray(options.value) ? options.value : PROJECT_TYPES;
+    const normalized = await Promise.all(
+      rawList.map(async (cat) => ({
+        ...cat,
+        items: await Promise.all(
+          (cat?.items || []).map(async (item) => {
+            if (typeof item === "string") {
+              const price = await resolvePlanPrice(item);
+              return { name: item, price };
+            }
+            const numericPrice = Number(item?.price);
+            if (Number.isFinite(numericPrice) && numericPrice > 0) {
+              return { ...item, price: numericPrice };
+            }
+            const fallbackPrice = await resolvePlanPrice(item?.name || "");
+            return { ...item, price: fallbackPrice };
+          }),
+        ),
+      })),
+    );
+    res.json(normalized);
   } catch (error) {
     console.error("Get Project Options Error:", error);
     res.status(500).json({ error: "Failed to fetch project options" });

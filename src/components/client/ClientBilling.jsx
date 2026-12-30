@@ -3,7 +3,13 @@ import { Icons } from "@components/ui/Icons";
 import { jsPDF } from "jspdf";
 import { useToast } from "@components/ui/ToastProvider";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
-import { PROJECT_TYPES } from "../../lib/constants";
+import {
+  PROJECT_TYPES,
+  PRICING_PACKAGES,
+  CUSTOM_ENTERPRISE_PACKAGE,
+  getPackagePrice,
+  parseNumericPrice,
+} from "../../lib/constants";
 
 export const ClientBilling = ({ user }) => {
   const { addToast } = useToast();
@@ -344,25 +350,22 @@ export const ClientBilling = ({ user }) => {
     setIsSubmittingRequest(true);
 
     try {
-      const isExistingProject = projects.some(
+      const linkedProject = projects.find(
         (p) => p.id === requestData.projectId,
       );
+      const isExistingProject = Boolean(linkedProject);
 
       let estimatedAmount = 0;
-      if (!isExistingProject) {
-        const sourceOptions =
-          Array.isArray(projectOptions) && projectOptions.length > 0
-            ? projectOptions
-            : PROJECT_TYPES;
-        for (const cat of sourceOptions) {
-          const item = cat.items?.find(
-            (i) => i.name === requestData.projectId,
-          );
-          if (item) {
-            estimatedAmount = item.price;
-            break;
-          }
-        }
+      if (isExistingProject) {
+        estimatedAmount = getPackagePrice(
+          linkedProject.plan || linkedProject.title || linkedProject.name,
+          projectOptions,
+        );
+      } else {
+        estimatedAmount = getPackagePrice(
+          requestData.projectId,
+          projectOptions,
+        );
       }
 
       const payload = {
@@ -708,35 +711,42 @@ export const ClientBilling = ({ user }) => {
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {subscriptions.map((sub) => (
-              <div
-                key={sub.id}
-                className="p-3.5 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                    {sub.plan}
-                  </p>
-                  <p className="text-xs text-gray-500">
-                    {sub.amount ? formatCurrency(parseFloat(sub.amount) || 0) : "Custom"}
-                    {sub.endDate
-                      ? ` • Ends ${new Date(sub.endDate).toLocaleDateString()}`
-                      : ""}
-                  </p>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
-                    String(sub.status || "").toLowerCase() === "active"
-                      ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-                      : String(sub.status || "").toLowerCase() === "pending"
-                        ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-                        : "bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-400"
-                  }`}
+            {subscriptions.map((sub) => {
+              const resolvedSubAmount =
+                parseNumericPrice(sub.amount) ||
+                getPackagePrice(sub.plan, projectOptions);
+              return (
+                <div
+                  key={sub.id}
+                  className="p-3.5 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 flex items-center justify-between gap-3"
                 >
-                  {sub.status}
-                </span>
-              </div>
-            ))}
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                      {sub.plan}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {resolvedSubAmount > 0
+                        ? formatCurrency(resolvedSubAmount)
+                        : "Custom"}
+                      {sub.endDate
+                        ? ` • Ends ${new Date(sub.endDate).toLocaleDateString()}`
+                        : ""}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                      String(sub.status || "").toLowerCase() === "active"
+                        ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                        : String(sub.status || "").toLowerCase() === "pending"
+                          ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                          : "bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                    }`}
+                  >
+                    {sub.status}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -797,31 +807,89 @@ export const ClientBilling = ({ user }) => {
                   </option>
                   {projects.length > 0 && (
                     <optgroup label="My Projects">
-                      {projects.map((p) => (
-                        <option
-                          key={p.id}
-                          value={p.id}
-                          className="text-gray-900 dark:text-gray-100 bg-white dark:bg-[#18181b]"
-                        >
-                          {p.title || p.name}
-                        </option>
-                      ))}
+                      {projects.map((p) => {
+                        const projPrice = getPackagePrice(
+                          p.plan || p.title || p.name,
+                          projectOptions,
+                        );
+                        return (
+                          <option
+                            key={p.id}
+                            value={p.id}
+                            className="text-gray-900 dark:text-gray-100 bg-white dark:bg-[#18181b]"
+                          >
+                            {p.title || p.name}
+                            {projPrice > 0
+                              ? ` (${p.plan || "Package"} - GH₵ ${projPrice.toLocaleString()})`
+                              : ""}
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   )}
+                  <optgroup label="Featured Packages">
+                    {PRICING_PACKAGES.map((pkg) => (
+                      <option
+                        key={pkg.name}
+                        value={pkg.name}
+                        className="text-gray-900 dark:text-gray-100 bg-white dark:bg-[#18181b]"
+                      >
+                        {pkg.name} - GH₵ {pkg.price}
+                      </option>
+                    ))}
+                    <option
+                      value={CUSTOM_ENTERPRISE_PACKAGE.name}
+                      className="text-gray-900 dark:text-gray-100 bg-white dark:bg-[#18181b]"
+                    >
+                      {CUSTOM_ENTERPRISE_PACKAGE.name} - GH₵{" "}
+                      {CUSTOM_ENTERPRISE_PACKAGE.price}
+                    </option>
+                  </optgroup>
                   {projectOptions.map((cat) => (
                     <optgroup key={cat.category} label={cat.category}>
-                      {cat.items.map((item) => (
-                        <option
-                          key={item.name}
-                          value={item.name}
-                          className="text-gray-900 dark:text-gray-100 bg-white dark:bg-[#18181b]"
-                        >
-                          {item.name}
-                        </option>
-                      ))}
+                      {cat.items.map((item) => {
+                        const itemPrice =
+                          parseNumericPrice(item.price) ||
+                          getPackagePrice(item.name, projectOptions);
+                        return (
+                          <option
+                            key={item.name}
+                            value={item.name}
+                            className="text-gray-900 dark:text-gray-100 bg-white dark:bg-[#18181b]"
+                          >
+                            {item.name}
+                            {itemPrice > 0
+                              ? ` - GH₵ ${itemPrice.toLocaleString()}`
+                              : ""}
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   ))}
                 </select>
+                {(() => {
+                  if (!requestData.projectId) return null;
+                  const linkedProj = projects.find(
+                    (p) => p.id === requestData.projectId,
+                  );
+                  const previewPrice = linkedProj
+                    ? getPackagePrice(
+                        linkedProj.plan || linkedProj.title || linkedProj.name,
+                        projectOptions,
+                      )
+                    : getPackagePrice(requestData.projectId, projectOptions);
+                  if (!previewPrice) return null;
+                  return (
+                    <div className="mt-2 px-3 py-2 rounded-lg bg-akatech-gold/10 border border-akatech-gold/25 flex items-center justify-between text-xs">
+                      <span className="text-gray-700 dark:text-gray-300 font-medium">
+                        Package Price
+                      </span>
+                      <span className="font-bold text-akatech-goldDark dark:text-akatech-gold">
+                        {formatCurrency(previewPrice)}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">

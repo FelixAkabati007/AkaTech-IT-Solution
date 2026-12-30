@@ -205,3 +205,178 @@ export const PRICING_PACKAGES = [
     recommended: false,
   },
 ];
+
+export const CUSTOM_ENTERPRISE_PACKAGE = {
+  name: "Custom Enterprise Solution",
+  audience: "Tailored Multi-Branch & Enterprise Architecture",
+  price: "15,000+",
+  numericPrice: 15000,
+  description:
+    "Bespoke software engineering, custom integrations, and dedicated enterprise architecture tailored to your exact operational requirements.",
+  features: [
+    "Dedicated System Architecture & Scoping",
+    "Custom APIs, ERP & Payment Integrations",
+    "Multi-Branch Role & Security Controls",
+    "Dedicated Priority Engineering Support",
+  ],
+  recommended: false,
+};
+
+export const LEGACY_PACKAGE_PRICES = {
+  "Custom Enterprise Solution": 15000,
+  "Startup Identity": 2500,
+  "Enterprise Growth": 6500,
+  "Premium Commerce": 12000,
+  "Learning Management Systems (LMS)": 15000,
+  "Restaurant Management System and POS": 8500,
+  "School Website and Management System": 10000,
+  "Business Pro": 3500,
+  "Essential Growth": 2000,
+  Starter: 2000,
+  Professional: 5000,
+  Enterprise: 15000,
+  Basic: 1000,
+};
+
+export const parseNumericPrice = (rawPrice) => {
+  if (typeof rawPrice === "number" && Number.isFinite(rawPrice)) {
+    return rawPrice;
+  }
+  if (typeof rawPrice === "string") {
+    const cleaned = Number(rawPrice.replace(/[^0-9.]/g, ""));
+    return Number.isFinite(cleaned) ? cleaned : 0;
+  }
+  return 0;
+};
+
+export const getPackagePrice = (planName, extraOptions = []) => {
+  if (!planName || typeof planName !== "string") return 0;
+  const trimmed = planName.trim();
+  if (!trimmed) return 0;
+  const lower = trimmed.toLowerCase();
+
+  const featured = PRICING_PACKAGES.find(
+    (p) => p.name.toLowerCase() === lower
+  );
+  if (featured) return parseNumericPrice(featured.price);
+
+  if (trimmed.toLowerCase() === CUSTOM_ENTERPRISE_PACKAGE.name.toLowerCase()) {
+    return CUSTOM_ENTERPRISE_PACKAGE.numericPrice;
+  }
+
+  for (const [legacyName, price] of Object.entries(LEGACY_PACKAGE_PRICES)) {
+    if (legacyName.toLowerCase() === lower) return price;
+  }
+
+  const optionSets = [
+    ...(Array.isArray(extraOptions) ? extraOptions : []),
+    ...PROJECT_TYPES,
+  ];
+  for (const cat of optionSets) {
+    const item = cat?.items?.find(
+      (i) => i?.name && i.name.toLowerCase() === lower
+    );
+    if (item && parseNumericPrice(item.price) > 0) {
+      return parseNumericPrice(item.price);
+    }
+  }
+
+  // Fallback partial match (e.g. "Business & Company Growth Project")
+  for (const pkg of PRICING_PACKAGES) {
+    if (lower.includes(pkg.name.toLowerCase())) {
+      return parseNumericPrice(pkg.price);
+    }
+  }
+  for (const [legacyName, price] of Object.entries(LEGACY_PACKAGE_PRICES)) {
+    if (lower.includes(legacyName.toLowerCase())) return price;
+  }
+  for (const cat of optionSets) {
+    const item = cat?.items?.find(
+      (i) => i?.name && lower.includes(i.name.toLowerCase())
+    );
+    if (item && parseNumericPrice(item.price) > 0) {
+      return parseNumericPrice(item.price);
+    }
+  }
+
+  return 0;
+};
+
+export const formatPackagePrice = (planOrPrice, extraOptions = []) => {
+  if (typeof planOrPrice === "number") {
+    return planOrPrice > 0 ? planOrPrice.toLocaleString() : "";
+  }
+  if (typeof planOrPrice === "string") {
+    const numeric = getPackagePrice(planOrPrice, extraOptions);
+    if (numeric > 0) {
+      const featured = PRICING_PACKAGES.find(
+        (p) => p.name.toLowerCase() === planOrPrice.trim().toLowerCase()
+      );
+      if (featured?.price) return String(featured.price);
+      if (
+        planOrPrice.trim().toLowerCase() ===
+        CUSTOM_ENTERPRISE_PACKAGE.name.toLowerCase()
+      ) {
+        return CUSTOM_ENTERPRISE_PACKAGE.price;
+      }
+      return numeric.toLocaleString();
+    }
+    const rawNum = parseNumericPrice(planOrPrice);
+    return rawNum > 0 ? planOrPrice : "";
+  }
+  if (planOrPrice && typeof planOrPrice === "object") {
+    if (planOrPrice.price !== undefined && planOrPrice.price !== null && planOrPrice.price !== "") {
+      return typeof planOrPrice.price === "number"
+        ? planOrPrice.price.toLocaleString()
+        : String(planOrPrice.price);
+    }
+    return formatPackagePrice(planOrPrice.name, extraOptions);
+  }
+  return "";
+};
+
+export const findPackageByName = (planName, extraOptions = []) => {
+  if (!planName || typeof planName !== "string") return null;
+  const trimmed = planName.trim();
+  const lower = trimmed.toLowerCase();
+
+  const featured = PRICING_PACKAGES.find(
+    (p) => p.name.toLowerCase() === lower
+  );
+  if (featured) return featured;
+
+  if (lower === CUSTOM_ENTERPRISE_PACKAGE.name.toLowerCase()) {
+    return { ...CUSTOM_ENTERPRISE_PACKAGE };
+  }
+
+  const optionSets = [
+    ...(Array.isArray(extraOptions) ? extraOptions : []),
+    ...PROJECT_TYPES,
+  ];
+  for (const cat of optionSets) {
+    const found = cat?.items?.find(
+      (item) => item?.name && item.name.toLowerCase() === lower
+    );
+    if (found) {
+      const numeric = parseNumericPrice(found.price) || getPackagePrice(found.name);
+      return {
+        ...found,
+        price: numeric > 0 ? numeric.toLocaleString() : found.price,
+        description: cat.category,
+        features: [],
+      };
+    }
+  }
+
+  const fallbackPrice = getPackagePrice(trimmed, extraOptions);
+  if (fallbackPrice > 0) {
+    return {
+      name: trimmed,
+      price: fallbackPrice.toLocaleString(),
+      description: "",
+      features: [],
+    };
+  }
+  return null;
+};
+

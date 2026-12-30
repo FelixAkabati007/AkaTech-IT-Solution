@@ -3,7 +3,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import { GoogleLogin } from "@react-oauth/google";
 import { Icons } from "@components/ui/Icons";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
-import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
+import {
+  PROJECT_TYPES,
+  PRICING_PACKAGES,
+  CUSTOM_ENTERPRISE_PACKAGE,
+  findPackageByName,
+  formatPackagePrice,
+} from "../../lib/constants";
 import { identityService } from "../../lib/IdentityService";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 
@@ -16,6 +22,7 @@ const StepSignup = ({ onVerify, loading, selectedPackage }) => {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const online = useOnlineStatus();
+  const displayPrice = formatPackagePrice(selectedPackage);
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
@@ -48,9 +55,9 @@ const StepSignup = ({ onVerify, loading, selectedPackage }) => {
               {selectedPackage.name}
             </p>
           </div>
-          {selectedPackage.price && (
+          {displayPrice && (
             <span className="text-sm font-bold text-akatech-gold whitespace-nowrap">
-              GH₵ {selectedPackage.price}
+              GH₵ {displayPrice}
             </span>
           )}
         </div>
@@ -369,7 +376,9 @@ const StepDetails = ({
               {selectedPackage?.name || "No Package Selected"}
             </div>
             <div className="text-akatech-gold font-bold">
-              {selectedPackage ? `GH₵ ${selectedPackage.price}` : "-"}
+              {selectedPackage
+                ? `GH₵ ${formatPackagePrice(selectedPackage, projectOptions) || "-"}`
+                : "-"}
             </div>
             <div className="text-sm text-gray-500 mt-1">
               {selectedPackage?.description}
@@ -378,25 +387,7 @@ const StepDetails = ({
           <select
             value={selectedPackage?.name || ""}
             onChange={(e) => {
-              let pkg =
-                PRICING_PACKAGES.find((item) => item.name === e.target.value) ||
-                null;
-              if (!pkg && projectOptions) {
-                for (const cat of projectOptions) {
-                  const found = cat.items.find(
-                    (item) => item.name === e.target.value
-                  );
-                  if (found) {
-                    pkg = {
-                      ...found,
-                      price: found.price.toLocaleString(),
-                      description: cat.category,
-                      features: [],
-                    };
-                    break;
-                  }
-                }
-              }
+              const pkg = findPackageByName(e.target.value, projectOptions);
               if (pkg) onSelectPackage(pkg);
             }}
             className="w-full md:w-auto bg-white dark:bg-akatech-card border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3 min-h-[48px] text-sm text-gray-900 dark:text-white focus:outline-none focus:border-akatech-gold cursor-pointer"
@@ -410,13 +401,16 @@ const StepDetails = ({
                   {pkg.name} - GH₵ {pkg.price}
                 </option>
               ))}
+              <option value={CUSTOM_ENTERPRISE_PACKAGE.name}>
+                {CUSTOM_ENTERPRISE_PACKAGE.name} - GH₵ {CUSTOM_ENTERPRISE_PACKAGE.price}
+              </option>
             </optgroup>
             {projectOptions &&
               projectOptions.map((cat) => (
                 <optgroup key={cat.category} label={cat.category}>
                   {cat.items.map((item) => (
                     <option key={item.name} value={item.name}>
-                      {item.name} - GH₵ {item.price.toLocaleString()}
+                      {item.name} - GH₵ {formatPackagePrice(item, projectOptions)}
                     </option>
                   ))}
                 </optgroup>
@@ -543,7 +537,7 @@ const StepConfirmation = ({
         <div className="flex justify-between items-center pb-4 border-b border-gray-100 dark:border-white/5">
           <span className="text-gray-500 text-base">Price</span>
           <span className="font-bold text-akatech-gold text-lg">
-            GH₵ {selectedPackage?.price}
+            GH₵ {formatPackagePrice(selectedPackage) || "-"}
           </span>
         </div>
         <div className="flex justify-between items-center pb-4 border-b border-gray-100 dark:border-white/5">
@@ -781,24 +775,12 @@ export const SignupWizard = ({
               if (
                 !selectedPackage &&
                 !initialPlan &&
-                progressData.data.selectedPackage &&
-                projectOptions
+                progressData.data.selectedPackage
               ) {
-                let pkg = null;
-                for (const cat of projectOptions) {
-                  const found = cat.items.find(
-                    (item) => item.name === progressData.data.selectedPackage
-                  );
-                  if (found) {
-                    pkg = {
-                      ...found,
-                      price: found.price.toLocaleString(),
-                      description: cat.category,
-                      features: [],
-                    };
-                    break;
-                  }
-                }
+                const pkg = findPackageByName(
+                  progressData.data.selectedPackage,
+                  projectOptions
+                );
                 if (pkg) setSelectedPackage(pkg);
               }
             }

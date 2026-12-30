@@ -3,13 +3,20 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
-import { PRICING_PACKAGES } from "@lib/constants";
+import {
+  PRICING_PACKAGES,
+  PROJECT_TYPES,
+  CUSTOM_ENTERPRISE_PACKAGE,
+  getPackagePrice,
+  formatPackagePrice,
+} from "@lib/constants";
 import ProjectEmptyState from "./ProjectEmptyState";
 
 export const ClientProjects = ({ user }) => {
   const { addToast } = useToast();
   const { socket } = useSyncStatus() || {};
   const [projects, setProjects] = useState([]);
+  const [projectOptions, setProjectOptions] = useState(PROJECT_TYPES);
   const [selectedProject, setSelectedProject] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -23,6 +30,17 @@ export const ClientProjects = ({ user }) => {
   });
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    fetch("/api/projects/options")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setProjectOptions(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchProjects = async () => {
     if (!user?.email) return;
@@ -348,14 +366,24 @@ export const ClientProjects = ({ user }) => {
                   <p className="text-sm text-gray-600 dark:text-gray-400 line-clamp-2 mb-4 leading-relaxed">
                     {project.description}
                   </p>
-                  <div className="mt-4 flex items-center gap-2 text-xs text-gray-400">
-                    <Icons.Activity className="w-3 h-3" />
-                    <span>
-                      Phase:{" "}
-                      <span className="text-gray-600 dark:text-gray-300">
-                        {project.currentPhase}
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
+                    <div className="flex items-center gap-2">
+                      <Icons.Activity className="w-3 h-3" />
+                      <span>
+                        Phase:{" "}
+                        <span className="text-gray-600 dark:text-gray-300">
+                          {project.currentPhase}
+                        </span>
                       </span>
-                    </span>
+                    </div>
+                    {project.plan && (
+                      <span className="text-[11px] font-semibold text-akatech-goldDark dark:text-akatech-gold">
+                        {project.plan}
+                        {formatPackagePrice(project.plan, projectOptions)
+                          ? ` • GH₵ ${formatPackagePrice(project.plan, projectOptions)}`
+                          : ""}
+                      </span>
+                    )}
                   </div>
                 </motion.div>
               );
@@ -379,13 +407,23 @@ export const ClientProjects = ({ user }) => {
                 className="bg-white dark:bg-akatech-card rounded-lg border border-gray-200 dark:border-white/10 p-8"
               >
                 <div className="border-b border-gray-200 dark:border-white/10 pb-6 mb-6">
-                  <div className="flex justify-between items-start mb-4">
-                    <h2 className="text-2xl font-serif text-gray-900 dark:text-white">
-                      {selectedProject.title}
-                    </h2>
+                  <div className="flex justify-between items-start mb-4 gap-3">
+                    <div>
+                      <h2 className="text-2xl font-serif text-gray-900 dark:text-white">
+                        {selectedProject.title}
+                      </h2>
+                      {selectedProject.plan && (
+                        <p className="text-xs font-semibold text-akatech-goldDark dark:text-akatech-gold mt-1">
+                          Package: {selectedProject.plan}
+                          {formatPackagePrice(selectedProject.plan, projectOptions)
+                            ? ` (GH₵ ${formatPackagePrice(selectedProject.plan, projectOptions)})`
+                            : ""}
+                        </p>
+                      )}
+                    </div>
                     <button
                       onClick={() => setIsRequestModalOpen(true)}
-                      className="px-3 py-1.5 bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-white text-xs font-bold uppercase tracking-wider rounded hover:bg-akatech-gold hover:text-white transition-colors flex items-center gap-2"
+                      className="px-3 py-1.5 bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-white text-xs font-bold uppercase tracking-wider rounded hover:bg-akatech-gold hover:text-white transition-colors flex items-center gap-2 shrink-0"
                     >
                       <Icons.MessageSquare className="w-3 h-3" />
                       Request Update
@@ -649,15 +687,36 @@ export const ClientProjects = ({ user }) => {
                       }
                       className="w-full px-4 py-2.5 rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none text-sm"
                     >
-                      {PRICING_PACKAGES.map((pkg) => (
-                        <option key={pkg.name} value={pkg.name}>
-                          {pkg.name} (GH₵ {pkg.price})
+                      <optgroup label="Featured Packages">
+                        {PRICING_PACKAGES.map((pkg) => (
+                          <option key={pkg.name} value={pkg.name}>
+                            {pkg.name} (GH₵ {pkg.price})
+                          </option>
+                        ))}
+                        <option value={CUSTOM_ENTERPRISE_PACKAGE.name}>
+                          {CUSTOM_ENTERPRISE_PACKAGE.name} (GH₵ {CUSTOM_ENTERPRISE_PACKAGE.price})
                         </option>
+                      </optgroup>
+                      {projectOptions.map((cat) => (
+                        <optgroup key={cat.category} label={cat.category}>
+                          {(cat.items || []).map((item) => (
+                            <option key={item.name} value={item.name}>
+                              {item.name} (GH₵ {formatPackagePrice(item, projectOptions)})
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
-                      <option value="Custom Enterprise Solution">
-                        Custom Enterprise Solution
-                      </option>
                     </select>
+                    {formatPackagePrice(newProjectData.plan, projectOptions) && (
+                      <div className="mt-2 px-3 py-2 rounded-lg bg-akatech-gold/10 border border-akatech-gold/25 flex items-center justify-between text-xs">
+                        <span className="text-gray-700 dark:text-gray-300 font-medium">
+                          Estimated Package Price
+                        </span>
+                        <span className="font-bold text-akatech-goldDark dark:text-akatech-gold">
+                          GH₵ {formatPackagePrice(newProjectData.plan, projectOptions)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

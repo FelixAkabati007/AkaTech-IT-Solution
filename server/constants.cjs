@@ -100,6 +100,10 @@ const PROJECT_TYPES = [
       { name: "Music sharing platforms", price: 20000 },
       { name: "Photo gallery/portfolio sites", price: 8000 },
       { name: "Podcast hosting platforms", price: 12000 },
+      { name: "Online art marketplaces", price: 18000 },
+      { name: "Interactive storytelling apps", price: 15000 },
+      { name: "Meme generators", price: 6000 },
+      { name: "Animation showcase platforms", price: 20000 },
     ],
   },
 ];

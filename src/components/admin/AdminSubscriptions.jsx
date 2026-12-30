@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { Pencil, Trash2, X } from "lucide-react";
-import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
+import {
+  PROJECT_TYPES,
+  PRICING_PACKAGES,
+  CUSTOM_ENTERPRISE_PACKAGE,
+  getPackagePrice,
+  parseNumericPrice,
+} from "../../lib/constants";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 
 const API_URL = "/api";
@@ -350,16 +356,10 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
   };
 
   const getPlanDetails = (planName) => {
-    const featured = PRICING_PACKAGES.find((p) => p.name === planName);
-    if (featured) {
-      return {
-        name: featured.name,
-        price: Number(String(featured.price).replace(/[^0-9.]/g, "")) || 0,
-      };
-    }
-    for (const category of PROJECT_TYPES) {
-      const item = category.items.find((p) => p.name === planName);
-      if (item) return item;
+    if (!planName) return null;
+    const resolved = getPackagePrice(planName);
+    if (resolved > 0) {
+      return { name: planName, price: resolved };
     }
     return null;
   };
@@ -511,7 +511,13 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
                           {sub.plan}
                         </div>
                         <div className="text-xs text-gray-500">
-                          {plan ? `GHS ${plan.price}` : sub.amount}
+                          {(() => {
+                            const amountNum = parseNumericPrice(sub.amount);
+                            const displayNum = plan?.price || amountNum;
+                            return displayNum > 0
+                              ? `GHS ${displayNum.toLocaleString()}`
+                              : sub.amount || "GHS 0";
+                          })()}
                         </div>
                       </td>
                       <td className="px-6 py-4">
@@ -669,12 +675,36 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
                 </label>
                 <input
                   type="text"
+                  list="admin-subscription-packages"
                   value={editFormData.plan}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, plan: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const nextPlan = e.target.value;
+                    const resolved = getPackagePrice(nextPlan);
+                    setEditFormData({
+                      ...editFormData,
+                      plan: nextPlan,
+                      ...(resolved > 0 ? { amount: String(resolved) } : {}),
+                    });
+                  }}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-white/10 rounded-lg bg-white dark:bg-akatech-card text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold focus:border-transparent cursor-pointer"
                 />
+                <datalist id="admin-subscription-packages">
+                  {PRICING_PACKAGES.map((pkg) => (
+                    <option key={pkg.name} value={pkg.name}>
+                      GH₵ {pkg.price}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_ENTERPRISE_PACKAGE.name}>
+                    GH₵ {CUSTOM_ENTERPRISE_PACKAGE.price}
+                  </option>
+                  {PROJECT_TYPES.flatMap((cat) =>
+                    cat.items.map((item) => (
+                      <option key={item.name} value={item.name}>
+                        GH₵ {item.price.toLocaleString()}
+                      </option>
+                    ))
+                  )}
+                </datalist>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">

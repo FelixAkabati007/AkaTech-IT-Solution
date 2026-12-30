@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
+import { formatPackagePrice } from "@lib/constants";
 import { ClientSelectionModal } from "./ClientSelectionModal";
 
 /**
@@ -446,7 +447,13 @@ export const AdminProjects = () => {
                       </select>
                     </td>
                     <td className="px-6 py-4 text-gray-500 dark:text-gray-400">
-                      {project.currentPhase || "N/A"}
+                      <div>{project.currentPhase || "N/A"}</div>
+                      {project.currentPhase &&
+                        formatPackagePrice(project.currentPhase) && (
+                          <div className="text-xs font-semibold text-akatech-goldDark dark:text-akatech-gold">
+                            GH₵ {formatPackagePrice(project.currentPhase)}
+                          </div>
+                        )}
                     </td>
                     <td className="px-6 py-4 text-right flex justify-end gap-2">
                       {project.status === "Pending" && (

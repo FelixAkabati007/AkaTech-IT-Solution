@@ -3,7 +3,13 @@ import { Icons } from "@components/ui/Icons";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
 import { jsPDF } from "jspdf";
-import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
+import {
+  PROJECT_TYPES,
+  PRICING_PACKAGES,
+  CUSTOM_ENTERPRISE_PACKAGE,
+  getPackagePrice,
+  parseNumericPrice,
+} from "../../lib/constants";
 
 export const AdminBilling = () => {
   const { addToast } = useToast();
@@ -740,28 +746,20 @@ export const AdminBilling = () => {
                     let nextUserId = newInvoice.userId;
 
                     const linkedProj = projects.find((p) => p.id === selectedValue);
-                    if (linkedProj?.userId) {
-                      nextUserId = linkedProj.userId;
-                    }
-
-                    const featuredPkg = PRICING_PACKAGES.find(
-                      (p) => p.name === selectedValue
-                    );
-                    if (featuredPkg) {
-                      newAmount =
-                        Number(
-                          String(featuredPkg.price).replace(/[^0-9.]/g, "")
-                        ) || newAmount;
+                    if (linkedProj) {
+                      if (linkedProj.userId) {
+                        nextUserId = linkedProj.userId;
+                      }
+                      const projPrice = getPackagePrice(
+                        linkedProj.plan || linkedProj.name || linkedProj.title
+                      );
+                      if (projPrice > 0) {
+                        newAmount = projPrice;
+                      }
                     } else {
-                      // Check if selectedValue matches a project type price
-                      for (const cat of PROJECT_TYPES) {
-                        const item = cat.items.find(
-                          (i) => i.name === selectedValue
-                        );
-                        if (item) {
-                          newAmount = item.price;
-                          break;
-                        }
+                      const directPrice = getPackagePrice(selectedValue);
+                      if (directPrice > 0) {
+                        newAmount = directPrice;
                       }
                     }
 
@@ -776,25 +774,41 @@ export const AdminBilling = () => {
                   <option value="">Select a Project</option>
                   {projects.length > 0 && (
                     <optgroup label="Active Projects">
-                      {projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name || p.title || "Untitled Project"}
-                        </option>
-                      ))}
+                      {projects.map((p) => {
+                        const projPrice = getPackagePrice(
+                          p.plan || p.name || p.title
+                        );
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.name || p.title || "Untitled Project"}
+                            {projPrice > 0
+                              ? ` (${p.plan || "Package"} - GH₵ ${projPrice.toLocaleString()})`
+                              : ""}
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   )}
                   <optgroup label="Featured Packages">
                     {PRICING_PACKAGES.map((pkg) => (
                       <option key={pkg.name} value={pkg.name}>
-                        {pkg.name}
+                        {pkg.name} - GH₵ {pkg.price}
                       </option>
                     ))}
+                    <option value={CUSTOM_ENTERPRISE_PACKAGE.name}>
+                      {CUSTOM_ENTERPRISE_PACKAGE.name} - GH₵{" "}
+                      {CUSTOM_ENTERPRISE_PACKAGE.price}
+                    </option>
                   </optgroup>
                   {PROJECT_TYPES.map((cat) => (
                     <optgroup key={cat.category} label={cat.category}>
                       {cat.items.map((item) => (
                         <option key={item.name} value={item.name}>
-                          {item.name}
+                          {item.name} - GH₵{" "}
+                          {(
+                            parseNumericPrice(item.price) ||
+                            getPackagePrice(item.name)
+                          ).toLocaleString()}
                         </option>
                       ))}
                     </optgroup>

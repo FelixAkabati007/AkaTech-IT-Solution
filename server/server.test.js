@@ -1593,5 +1593,66 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(added.some((n) => n.target === "admin" && /Client Replied to Ticket/i.test(n.title))).toBe(true);
       expect(added.some((n) => n.userId === "user-client-1" && /New Support Reply/i.test(n.title))).toBe(true);
     });
+
+    it("resolves prices for all /api/projects/options items and auto-fills POST /api/invoices/request amounts", async () => {
+      const optRes = await api("/api/projects/options");
+      expect(optRes.status).toBe(200);
+      expect(Array.isArray(optRes.data)).toBe(true);
+      expect(optRes.data.length).toBeGreaterThan(0);
+      for (const cat of optRes.data) {
+        for (const item of cat.items || []) {
+          expect(typeof item.price).toBe("number");
+          expect(item.price).toBeGreaterThan(0);
+        }
+      }
+
+      const projReq = await api("/api/invoices/request", {
+        method: "POST",
+        role: "client",
+        body: {
+          subject: "Invoice for existing project",
+          projectId: "proj-1",
+          message: "Please bill me for Client One Portal",
+          amount: 0,
+        },
+      });
+      expect(projReq.status).toBe(201);
+      expect(projReq.data.invoice.amount).toBe("3500");
+
+      const createdProj = await api("/api/projects", {
+        method: "POST",
+        role: "client",
+        body: {
+          name: "Golden Spoon POS",
+          email: "client1@example.com",
+          plan: "Restaurant Management System",
+          notes: "Table & POS setup",
+        },
+      });
+      expect(createdProj.status).toBe(201);
+
+      const newProjReq = await api("/api/invoices/request", {
+        method: "POST",
+        role: "client",
+        body: {
+          subject: "Invoice Request",
+          projectId: createdProj.data.project.id,
+          message: "Invoice for my new restaurant project",
+        },
+      });
+      expect(newProjReq.status).toBe(201);
+      expect(newProjReq.data.invoice.amount).toBe("8500");
+
+      const pkgReq = await api("/api/invoices/request", {
+        method: "POST",
+        role: "client",
+        body: {
+          subject: "Invoice Request",
+          message: "[Project Type: School Management System]\n\nPlease issue invoice",
+        },
+      });
+      expect(pkgReq.status).toBe(201);
+      expect(pkgReq.data.invoice.amount).toBe("10000");
+    });
   });
 });
