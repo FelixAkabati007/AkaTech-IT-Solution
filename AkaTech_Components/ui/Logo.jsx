@@ -4,9 +4,13 @@ import { cn } from "@lib/utils";
 export const Logo = ({ className }) => (
   <div className={cn("flex items-center justify-center relative", className)}>
     <picture className="w-full h-full">
-      <source srcSet="/logo.webp" type="image/webp" />
+      <source
+        srcSet="/logo.webp 1x, /logo-2x.webp 2x"
+        type="image/webp"
+      />
       <img
         src="/logo.png"
+        srcSet="/logo.png 1x, /logo-2x.png 2x"
         alt="AkaTech Logo"
         width="64"
         height="64"
