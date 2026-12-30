@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { io } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
@@ -17,64 +24,128 @@ const IS_SERVERLESS_HOST =
   !import.meta.env.VITE_SOCKET_URL &&
   !import.meta.env.VITE_API_URL;
 
+const HEALTHY_POLL_MS = 30000;
+const RETRY_POLL_MS = 10000;
+
 export const SyncStatusProvider = ({ children }) => {
   const [status, setStatus] = useState("connecting"); // connecting, synced, syncing, error, offline
+  const [dbConnected, setDbConnected] = useState(true);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [lastSync, setLastSync] = useState(null);
   const [socket, setSocket] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
+  const isMountedRef = useRef(true);
+
+  const checkDbHealth = useCallback(async () => {
+    if (!isMountedRef.current) return true;
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setDbConnected(false);
+      setStatus("offline");
+      setErrorMessage("Network offline — Neon database unreachable.");
+      return false;
+    }
+
+    setIsRetrying(true);
+    try {
+      const res = await fetch("/api/health/db", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (!isMountedRef.current) return true;
+
+      const isHealthy =
+        res.ok &&
+        data?.status === "healthy" &&
+        data?.database !== "disconnected" &&
+        data?.database !== "error";
+
+      if (isHealthy) {
+        setDbConnected(true);
+        setStatus((prev) => (prev === "syncing" ? "syncing" : "synced"));
+        setLastSync(new Date());
+        setErrorMessage("");
+        return true;
+      }
+
+      setDbConnected(false);
+      setStatus("error");
+      setErrorMessage(
+        data?.error || "Neon database disconnected. Reconnecting..."
+      );
+      return false;
+    } catch {
+      if (!isMountedRef.current) return false;
+      setDbConnected(false);
+      setStatus(
+        typeof navigator !== "undefined" && navigator.onLine === false
+          ? "offline"
+          : "error"
+      );
+      setErrorMessage("Unable to reach Neon database. Reconnecting...");
+      return false;
+    } finally {
+      if (isMountedRef.current) {
+        setIsRetrying(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     let pollTimer = null;
     let bootTimer = null;
-    let isCancelled = false;
 
-    const checkHttpHealth = async () => {
-      if (isCancelled) return;
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        setStatus("offline");
-        return;
-      }
-      try {
-        const res = await fetch("/api/health", {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (!isCancelled) {
-          if (res.ok) {
-            setStatus("synced");
-            setLastSync(new Date());
-            setErrorMessage("");
-          } else {
-            setStatus("error");
-            setErrorMessage("Server unavailable");
-          }
+    const scheduleNextPoll = (healthy) => {
+      if (!isMountedRef.current) return;
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(async () => {
+        if (!isMountedRef.current) return;
+        if (typeof document !== "undefined" && document.hidden) {
+          scheduleNextPoll(healthy);
+          return;
         }
-      } catch {
-        if (!isCancelled) {
-          setStatus("offline");
-        }
-      }
+        const nextHealthy = await checkDbHealth();
+        scheduleNextPoll(nextHealthy);
+      }, healthy ? HEALTHY_POLL_MS : RETRY_POLL_MS);
     };
 
-    const startHttpFallback = () => {
-      if (pollTimer) return;
-      bootTimer = setTimeout(() => {
-        void checkHttpHealth();
-      }, 400);
-      pollTimer = setInterval(() => {
-        if (typeof document === "undefined" || !document.hidden) {
-          void checkHttpHealth();
-        }
-      }, 60000);
+    bootTimer = setTimeout(async () => {
+      const healthy = await checkDbHealth();
+      scheduleNextPoll(healthy);
+    }, 350);
+
+    const handleOffline = () => {
+      setDbConnected(false);
+      setStatus("offline");
+      setErrorMessage("Network offline — Neon database unreachable.");
+      scheduleNextPoll(false);
     };
+
+    const handleOnline = async () => {
+      const healthy = await checkDbHealth();
+      scheduleNextPoll(healthy);
+    };
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
 
     if (IS_SERVERLESS_HOST) {
-      startHttpFallback();
       return () => {
-        isCancelled = true;
-        if (bootTimer) clearTimeout(bootTimer);
-        if (pollTimer) clearInterval(pollTimer);
+        isMountedRef.current = false;
+        clearTimeout(bootTimer);
+        clearTimeout(pollTimer);
+        window.removeEventListener("offline", handleOffline);
+        window.removeEventListener("online", handleOnline);
       };
     }
 
@@ -94,32 +165,33 @@ export const SyncStatusProvider = ({ children }) => {
     newSocket.on("connect", () => {
       setStatus("synced");
       setLastSync(new Date());
-      setErrorMessage("");
+      void checkDbHealth();
     });
 
     newSocket.on("disconnect", (reason) => {
-      setStatus("offline");
+      void checkDbHealth();
       if (reason === "io server disconnect") {
         newSocket.connect();
       }
     });
 
     newSocket.on("connect_error", () => {
-      startHttpFallback();
+      void checkDbHealth();
     });
 
     newSocket.io.on("reconnect_failed", () => {
       newSocket.close();
       setSocket(null);
-      startHttpFallback();
     });
 
     newSocket.on("heartbeat", (data) => {
-      setStatus("synced");
-      setLastSync(new Date(data.timestamp));
+      setStatus((prev) => (prev === "error" ? prev : "synced"));
+      if (data?.timestamp) {
+        setLastSync(new Date(data.timestamp));
+      }
     });
 
-    // Listen for data events to show "Syncing..." state
+    // Track real-time activity status for portal header indicators
     const dataEvents = [
       "new_invoice_request",
       "invoice_paid",
@@ -134,7 +206,6 @@ export const SyncStatusProvider = ({ children }) => {
     dataEvents.forEach((event) => {
       newSocket.on(event, () => {
         setStatus("syncing");
-        // Revert to synced after a short delay to show the activity
         setTimeout(() => {
           setStatus((prev) => (prev === "syncing" ? "synced" : prev));
           setLastSync(new Date());
@@ -143,79 +214,65 @@ export const SyncStatusProvider = ({ children }) => {
     });
 
     return () => {
-      isCancelled = true;
-      if (bootTimer) clearTimeout(bootTimer);
-      if (pollTimer) clearInterval(pollTimer);
+      isMountedRef.current = false;
+      clearTimeout(bootTimer);
+      clearTimeout(pollTimer);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
       newSocket.disconnect();
     };
-  }, []);
-
-  const getStatusDisplay = () => {
-    switch (status) {
-      case "syncing":
-        return {
-          icon: <Icons.Loader className="animate-spin" size={16} />,
-          text: "Syncing...",
-          color: "text-blue-500",
-          bg: "bg-blue-500/10 border-blue-500/20",
-        };
-      case "synced":
-        return {
-          icon: <Icons.CheckCircle size={16} />,
-          text: "Synced",
-          color: "text-emerald-700 dark:text-emerald-400",
-          bg: "bg-white/95 dark:bg-neutral-900/95 border-emerald-500/30",
-        };
-      case "error":
-        return {
-          icon: <Icons.AlertTriangle size={16} />,
-          text: "Sync Failed",
-          color: "text-red-600 dark:text-red-400",
-          bg: "bg-white/95 dark:bg-neutral-900/95 border-red-500/30",
-        };
-      case "offline":
-        return {
-          icon: <Icons.Server size={16} />,
-          text: "Offline",
-          color: "text-gray-600 dark:text-gray-400",
-          bg: "bg-white/95 dark:bg-neutral-900/95 border-gray-500/30",
-        };
-      default:
-        return {
-          icon: <Icons.Loader className="animate-spin" size={16} />,
-          text: "Connecting...",
-          color: "text-amber-600 dark:text-amber-400",
-          bg: "bg-white/95 dark:bg-neutral-900/95 border-amber-500/30",
-        };
-    }
-  };
-
-  const display = getStatusDisplay();
+  }, [checkDbHealth]);
 
   return (
-    <SyncStatusContext.Provider value={{ status, lastSync, socket }}>
+    <SyncStatusContext.Provider
+      value={{
+        status,
+        lastSync,
+        socket,
+        dbConnected,
+        errorMessage,
+        checkDbHealth,
+      }}
+    >
       {children}
-      <div className="fixed bottom-4 right-24 sm:bottom-5 sm:right-28 z-40 pointer-events-none">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className={`pointer-events-auto px-3 py-1.5 rounded-full border backdrop-blur-md flex items-center gap-2 shadow-lg transition-colors duration-300 ${display.bg} ${display.color}`}
-        >
-          {display.icon}
-          <div className="flex flex-col leading-none">
-            <span className="text-xs font-bold">{display.text}</span>
-            {lastSync && status === "synced" && (
-              <span className="text-[10px] opacity-80">
-                {lastSync.toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  second: "2-digit",
-                })}
-              </span>
-            )}
+      <AnimatePresence>
+        {!dbConnected && (
+          <div className="fixed bottom-4 left-4 right-20 sm:left-auto sm:bottom-5 sm:right-28 sm:max-w-sm z-40 pointer-events-none">
+            <motion.div
+              key="neon-db-alert"
+              data-testid="neon-db-disconnect-popup"
+              role="alert"
+              aria-live="assertive"
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.96 }}
+              transition={{ duration: 0.25 }}
+              className="pointer-events-auto px-4 py-3 rounded-2xl border border-red-500/40 bg-red-50/95 dark:bg-red-950/95 text-red-900 dark:text-red-100 backdrop-blur-md flex items-center gap-3 shadow-2xl"
+            >
+              <div className="w-8 h-8 rounded-full bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                <Icons.AlertTriangle size={16} />
+              </div>
+              <div className="flex-1 min-w-0 leading-tight">
+                <div className="text-xs font-bold tracking-wide">
+                  Database Connection Lost
+                </div>
+                <div className="text-[11px] text-red-700 dark:text-red-300 truncate mt-0.5">
+                  {errorMessage || "Neon database disconnected. Retrying..."}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void checkDbHealth()}
+                disabled={isRetrying}
+                className="shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-red-600 text-white hover:bg-red-700 disabled:opacity-60 transition-colors cursor-pointer"
+                aria-label="Retry database connection"
+              >
+                {isRetrying ? "..." : "Retry"}
+              </button>
+            </motion.div>
           </div>
-        </motion.div>
-      </div>
+        )}
+      </AnimatePresence>
     </SyncStatusContext.Provider>
   );
 };
