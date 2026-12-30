@@ -1688,4 +1688,75 @@ describe("Cross-Role RBAC & Workflow API", () => {
       ).toBe(true);
     });
   });
+
+  describe("Extensible API Versioning (v1..v∞) & Neon DB Retry", () => {
+    it("supports /api/v1, /api/v2, /api/v3, /api/v4 and arbitrary high versions up to v∞", async () => {
+      for (const ver of ["v1", "v2", "v3", "v4", "v42", "v9999999999999999"]) {
+        const res = await api(`/api/${ver}/versions`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("x-api-version")).toBe(ver);
+        expect(res.headers.get("x-api-supported-versions")).toBe("v1..vInfinity");
+        expect(res.data.version).toBe(ver);
+        expect(res.data.explicitlyVersioned).toBe(true);
+        expect(res.data.supportedRange).toBe("v1..v∞");
+
+        const invRes = await api(`/api/${ver}/client/invoices`, { role: "client" });
+        expect(invRes.status).toBe(200);
+        expect(invRes.headers.get("x-api-version")).toBe(ver);
+        expect(Array.isArray(invRes.data)).toBe(true);
+      }
+    });
+
+    it("supports X-API-Version / Accept-Version header negotiation and preserves unversioned defaults", async () => {
+      const legacy = await api("/api/versions");
+      expect(legacy.status).toBe(200);
+      expect(legacy.data.version).toBe("v1");
+      expect(legacy.data.explicitlyVersioned).toBe(false);
+
+      const viaHeader = await api("/api/versions", {
+        headers: { "X-API-Version": "v4" },
+      });
+      expect(viaHeader.status).toBe(200);
+      expect(viaHeader.headers.get("x-api-version")).toBe("v4");
+      expect(viaHeader.data.version).toBe("v4");
+      expect(viaHeader.data.explicitlyVersioned).toBe(true);
+    });
+
+    it("rejects invalid version numbers like v0, v-1, v1.5 while allowing normal paths like /api/versions", async () => {
+      for (const invalidPath of ["/api/v0/versions", "/api/v-1/health", "/api/v1.5/health"]) {
+        const bad = await api(invalidPath);
+        expect(bad.status).toBe(400);
+        expect(bad.data.error).toBe("Unsupported API Version");
+      }
+
+      const badHeader = await api("/api/health", {
+        headers: { "Accept-Version": "v0" },
+      });
+      expect(badHeader.status).toBe(400);
+    });
+
+    it("retries transient Neon compute wakeup / network errors cleanly via withDbRetry", async () => {
+      const { withDbRetry, isTransientDbError } = require("./db/index.cjs");
+
+      expect(isTransientDbError({ code: "57P03", message: "cannot connect now" })).toBe(true);
+      expect(isTransientDbError(new Error("fetch failed"))).toBe(true);
+      expect(isTransientDbError({ code: "23505", message: "duplicate key" })).toBe(false);
+
+      let attempts = 0;
+      const result = await withDbRetry(
+        async () => {
+          attempts += 1;
+          if (attempts < 3) {
+            const err = new Error("fetch failed during Neon wakeup");
+            err.code = "ETIMEDOUT";
+            throw err;
+          }
+          return "recovered";
+        },
+        { maxRetries: 2, baseDelayMs: 5 }
+      );
+      expect(result).toBe("recovered");
+      expect(attempts).toBe(3);
+    });
+  });
 });

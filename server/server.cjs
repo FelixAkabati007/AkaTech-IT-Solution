@@ -17,6 +17,7 @@ const crypto = require("crypto");
 const { OAuth2Client } = require("google-auth-library");
 const dal = require("./dal.cjs");
 const { hasDatabaseUrl, dbDriver } = require("./db/index.cjs");
+const { apiVersioningMiddleware } = require("./apiVersioning.cjs");
 const {
   sendEmail,
   sendLoginNotification,
@@ -160,6 +161,7 @@ app.use(
   }),
 );
 app.use(cookieParser());
+app.use(apiVersioningMiddleware);
 app.use(
   compression({
     filter: (req, res) => {
@@ -176,8 +178,25 @@ app.use(
 
 // Request Logger
 app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} ${req.method} ${req.url}`);
+  console.log(`${new Date().toISOString()} ${req.method} ${req.originalUrl || req.url}`);
   next();
+});
+
+// API Version Discovery (supports v1, v2, v3, v4 ... up to v∞)
+app.get("/api/versions", (req, res) => {
+  res.json({
+    version: req.apiVersion || "v1",
+    versionNumber: req.apiVersionNumber || "1",
+    explicitlyVersioned: Boolean(req.isExplicitlyVersioned),
+    versioningModel: "infinite-positive-integer",
+    supportedRange: "v1..v∞",
+    pattern: "/api/v{N}/<endpoint> (N >= 1)",
+    examples: ["/api/v1/health/db", "/api/v2/health/db", "/api/v3/health/db", "/api/v4/health/db"],
+    headers: {
+      request: ["X-API-Version", "Accept-Version"],
+      response: ["X-API-Version", "X-API-Supported-Versions"],
+    },
+  });
 });
 
 // Health Check
@@ -1322,12 +1341,17 @@ app.get("/api/auth/session", async (req, res) => {
 
 // 0.1b Get Current User (Strict Session Endpoint)
 app.get("/api/auth/me", authenticateToken, async (req, res) => {
-  const user = await dal.getUserById(req.user.id);
-  if (!user) {
-    return res.status(404).json({ message: "User not found" });
+  try {
+    const user = await dal.getUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    const { passwordHash, ...safeUser } = user;
+    res.json({ user: { ...safeUser, hasPassword: !!passwordHash } });
+  } catch (error) {
+    console.error("Get Current User Error:", error);
+    res.status(500).json({ error: "Failed to load user profile." });
   }
-  const { passwordHash, ...safeUser } = user;
-  res.json({ user: { ...safeUser, hasPassword: !!passwordHash } });
 });
 
 // 0.1b Update Own Profile
@@ -3045,16 +3069,21 @@ app.get("/api/client/tickets", authenticateToken, async (req, res) => {
 
 // 1e. Get Client Projects
 app.get("/api/client/projects", authenticateToken, async (req, res) => {
-  const projects = await dal.getProjectsForUser({
-    userId: req.user.id,
-    email: req.user.email,
-  });
-  const userProjects = projects.map((p) => ({
-    ...p,
-    notes: decrypt(p.notes),
-  }));
+  try {
+    const projects = await dal.getProjectsForUser({
+      userId: req.user.id,
+      email: req.user.email,
+    });
+    const userProjects = (projects || []).map((p) => ({
+      ...p,
+      notes: p.notes ? decrypt(p.notes) : "",
+    }));
 
-  res.json(userProjects);
+    res.json(userProjects);
+  } catch (error) {
+    console.error("Get Client Projects Error:", error);
+    res.status(500).json({ error: "Failed to fetch client projects." });
+  }
 });
 
 // 1f. Client Reply to Ticket

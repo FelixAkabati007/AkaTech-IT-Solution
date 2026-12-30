@@ -1,4 +1,9 @@
-const { db } = require("./db/index.cjs");
+const dbModule = require("./db/index.cjs");
+const { db } = dbModule;
+const withDbRetry =
+  typeof dbModule.withDbRetry === "function"
+    ? dbModule.withDbRetry
+    : (fn) => fn();
 const {
   users,
   projects,
@@ -13,6 +18,12 @@ const {
 } = require("./db/schema.cjs");
 const { eq, desc, and, or, notInArray, sql } = require("drizzle-orm");
 const { isStaffRole } = require("./security.cjs");
+
+let cachedHealthSize = {
+  dbSize: "Unknown",
+  dbUsage: 0,
+  updatedAt: 0,
+};
 
 // Dashboard Stats
 const getDashboardStats = async () => {
@@ -677,25 +688,31 @@ module.exports = {
 
   getInvoicesByUserId: async (userId) => {
     if (!db) return [];
-    return await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.userId, userId))
-      .orderBy(desc(invoices.createdAt));
+    return await withDbRetry(() =>
+      db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.userId, userId))
+        .orderBy(desc(invoices.createdAt))
+    );
   },
 
   getInvoiceByReference: async (reference) => {
     if (!db) return null;
-    const result = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.referenceNumber, reference));
+    const result = await withDbRetry(() =>
+      db
+        .select()
+        .from(invoices)
+        .where(eq(invoices.referenceNumber, reference))
+    );
     return result[0];
   },
 
   getInvoiceById: async (id) => {
     if (!db) return null;
-    const result = await db.select().from(invoices).where(eq(invoices.id, id));
+    const result = await withDbRetry(() =>
+      db.select().from(invoices).where(eq(invoices.id, id))
+    );
     return result[0];
   },
 
@@ -731,28 +748,37 @@ module.exports = {
     if (!db) return null;
     try {
       const start = Date.now();
-      // Execute ping and DB size query in parallel to halve round-trip latency
-      const [, sizeResult] = await Promise.all([
-        db.execute(sql`SELECT 1`),
-        db.execute(
-          sql`SELECT pg_size_pretty(pg_database_size(current_database())) as size, pg_database_size(current_database()) as raw_size`
-        ),
-      ]);
+      await withDbRetry(() => db.execute(sql`SELECT 1`), {
+        maxRetries: 2,
+        baseDelayMs: 200,
+      });
       const latency = Date.now() - start;
-      const sizeRow = (sizeResult?.rows || sizeResult)?.[0];
-      const dbSize = sizeRow?.size || "Unknown";
 
-      // Calculate a "usage percentage" based on a hypothetical limit (e.g., 500MB for free tier)
-      // Neon free tier is usually 500MB.
-      const rawSize = parseInt(sizeRow?.raw_size || 0);
-      const limit = 500 * 1024 * 1024; // 500MB
-      const dbUsage = Math.min(Math.round((rawSize / limit) * 100), 100);
+      const now = Date.now();
+      if (now - cachedHealthSize.updatedAt > 5 * 60 * 1000) {
+        try {
+          const sizeResult = await db.execute(
+            sql`SELECT pg_size_pretty(pg_database_size(current_database())) as size, pg_database_size(current_database()) as raw_size`
+          );
+          const sizeRow = (sizeResult?.rows || sizeResult)?.[0];
+          const dbSize = sizeRow?.size || "Unknown";
+          const rawSize = parseInt(sizeRow?.raw_size || 0);
+          const limit = 500 * 1024 * 1024; // 500MB
+          const dbUsage = Math.min(Math.round((rawSize / limit) * 100), 100);
+          cachedHealthSize = { dbSize, dbUsage, updatedAt: now };
+        } catch (sizeErr) {
+          console.warn(
+            "Health size lookup skipped:",
+            sizeErr?.message || sizeErr
+          );
+        }
+      }
 
       return {
         status: "healthy",
         latency,
-        dbSize,
-        dbUsage,
+        dbSize: cachedHealthSize.dbSize,
+        dbUsage: cachedHealthSize.dbUsage,
       };
     } catch (error) {
       console.error("Health Check Error:", error);

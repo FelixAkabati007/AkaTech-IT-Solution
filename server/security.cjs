@@ -56,7 +56,8 @@ const decrypt = (value) => {
     const [ivB64, encryptedB64, authTagB64] = payload.split(".");
 
     if (!ivB64 || !encryptedB64 || !authTagB64) {
-      throw new Error("Invalid encrypted payload format");
+      console.warn("Decryption skipped (invalid encrypted payload format)");
+      return "[Encrypted data unavailable]";
     }
 
     try {

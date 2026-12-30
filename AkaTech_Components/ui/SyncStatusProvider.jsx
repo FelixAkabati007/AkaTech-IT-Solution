@@ -234,6 +234,10 @@ export const SyncStatusProvider = ({ children }) => {
       }
     };
 
+    let syncPollFailures = 0;
+    const BASE_SYNC_POLL_MS = 4000;
+    const MAX_SYNC_POLL_MS = 15000;
+
     const startFastSyncPoll = () => {
       clearTimeout(fastPollTimer);
       if (!isMountedRef.current) return;
@@ -243,6 +247,7 @@ export const SyncStatusProvider = ({ children }) => {
       }
       const tick = async () => {
         if (!isMountedRef.current || sseStreamVerified) return;
+        let nextDelay = BASE_SYNC_POLL_MS;
         if (typeof document === "undefined" || !document.hidden) {
           try {
             const res = await fetch("/api/sync/version", {
@@ -255,19 +260,30 @@ export const SyncStatusProvider = ({ children }) => {
               return;
             }
             if (res.ok) {
+              syncPollFailures = 0;
               const data = await res.json().catch(() => null);
               emitStateDiff(data);
               setStatus((prev) => (prev === "error" ? prev : "synced"));
+            } else {
+              syncPollFailures += 1;
+              nextDelay = Math.min(
+                MAX_SYNC_POLL_MS,
+                BASE_SYNC_POLL_MS * Math.pow(1.5, syncPollFailures)
+              );
             }
           } catch {
-            // Retry on next tick
+            syncPollFailures += 1;
+            nextDelay = Math.min(
+              MAX_SYNC_POLL_MS,
+              BASE_SYNC_POLL_MS * Math.pow(1.5, syncPollFailures)
+            );
           }
         }
         if (isMountedRef.current && !sseStreamVerified) {
-          fastPollTimer = setTimeout(tick, 1500);
+          fastPollTimer = setTimeout(tick, nextDelay);
         }
       };
-      fastPollTimer = setTimeout(tick, 1500);
+      fastPollTimer = setTimeout(tick, BASE_SYNC_POLL_MS);
     };
 
     const closeSse = (keepBus = false) => {
@@ -395,6 +411,24 @@ export const SyncStatusProvider = ({ children }) => {
       }
       activeSseStarting = true;
       try {
+        // Check anonymous-safe session endpoint first so unauthenticated pages never emit 401 console errors
+        const sessionRes = await fetch("/api/auth/session", {
+          credentials: "include",
+          cache: "no-store",
+        }).catch(() => null);
+
+        if (!isMountedRef.current) return;
+        if (sessionRes && sessionRes.ok) {
+          const sessionJson = await sessionRes.json().catch(() => null);
+          if (!sessionJson?.authenticated) {
+            closeSse(false);
+            if (IS_SERVERLESS_HOST) setSocket(null);
+            return;
+          }
+        } else if (sessionRes && !sessionRes.ok) {
+          return;
+        }
+
         const res = await fetch("/api/sync/version", {
           credentials: "include",
           cache: "no-store",

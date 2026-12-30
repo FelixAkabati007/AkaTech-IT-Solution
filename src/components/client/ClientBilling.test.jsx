@@ -567,4 +567,63 @@ describe("ClientBilling", () => {
     });
     expect(screen.getAllByText("Pending Verification").length).toBeGreaterThan(0);
   });
+
+  it("automatically retries transient 503 invoice responses without erroring", async () => {
+    const baseFetch = global.fetch;
+    let invoiceCalls = 0;
+    global.fetch = vi.fn((url, options) => {
+      if (url.includes("/client/invoices") && !url.includes("pay")) {
+        invoiceCalls += 1;
+        if (invoiceCalls === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () => Promise.resolve({ error: "Database waking up" }),
+          });
+        }
+      }
+      return baseFetch(url, options);
+    });
+
+    render(<ClientBilling user={mockUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("INV-001")).toBeInTheDocument();
+    });
+    expect(invoiceCalls).toBe(2);
+    expect(mockAddToast).not.toHaveBeenCalledWith(
+      expect.stringContaining("Failed to load billing data"),
+      "error"
+    );
+  });
+
+  it("renders inline Retry banner after persistent failure and recovers on click", async () => {
+    const baseFetch = global.fetch;
+    let shouldFail = true;
+    global.fetch = vi.fn((url, options) => {
+      if (url.includes("/client/invoices") && !url.includes("pay") && shouldFail) {
+        return Promise.resolve({
+          ok: false,
+          status: 500,
+          json: () => Promise.resolve({ error: "Server error" }),
+        });
+      }
+      return baseFetch(url, options);
+    });
+
+    render(<ClientBilling user={mockUser} />);
+
+    const retryBtn = await screen.findByTestId("retry-billing-btn");
+    expect(screen.getByTestId("billing-load-error-banner")).toBeInTheDocument();
+
+    shouldFail = false;
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("INV-001")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("billing-load-error-banner")
+    ).not.toBeInTheDocument();
+  });
 });

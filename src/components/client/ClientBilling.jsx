@@ -42,6 +42,8 @@ export const ClientBilling = ({ user }) => {
   const [socketStatus, setSocketStatus] = useState("disconnected");
   const [projectOptions, setProjectOptions] = useState(PROJECT_TYPES);
   const [subscriptions, setSubscriptions] = useState([]);
+  const [isLoadingBilling, setIsLoadingBilling] = useState(false);
+  const [billingError, setBillingError] = useState("");
   const [bankDetails, setBankDetails] = useState({
     bankName: "Standard Chartered",
     accountName: "AkaTech Solutions",
@@ -51,21 +53,43 @@ export const ClientBilling = ({ user }) => {
     mobileMoneyName: "Felix Akabati",
   });
 
-  const fetchData = useCallback(async () => {
-    try {
-      const [invRes, projRes, settingsRes, subRes] = await Promise.all([
-        fetch("/api/client/invoices", {
+  const fetchWithBillingRetry = async (url, retries = 2) => {
+    let attempt = 0;
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      try {
+        const res = await fetch(url, {
           credentials: "include",
           cache: "no-store",
-        }),
+        });
+        const transientStatus = [500, 502, 503, 504].includes(res.status);
+        if (!transientStatus || attempt >= retries) {
+          return res;
+        }
+      } catch (err) {
+        if (attempt >= retries) {
+          throw err;
+        }
+      }
+      const delayMs = 120 * Math.pow(2, attempt);
+      attempt += 1;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  };
+
+  const fetchData = useCallback(async () => {
+    setIsLoadingBilling(true);
+    try {
+      const [invRes, projRes, settingsRes, subRes] = await Promise.all([
+        fetchWithBillingRetry("/api/client/invoices"),
         fetch("/api/client/projects", {
           credentials: "include",
           cache: "no-store",
-        }),
+        }).catch(() => null),
         fetch("/api/settings", {
           credentials: "include",
           cache: "no-store",
-        }),
+        }).catch(() => null),
         fetch("/api/client/subscriptions", {
           credentials: "include",
           cache: "no-store",
@@ -73,18 +97,27 @@ export const ClientBilling = ({ user }) => {
       ]);
 
       if (!invRes.ok) {
-        throw new Error("Failed to fetch invoices");
+        const errPayload = await invRes.json().catch(() => ({}));
+        const err = new Error(
+          errPayload?.error || errPayload?.message || "Failed to fetch invoices"
+        );
+        err.status = invRes.status;
+        throw err;
       }
 
-      if (!projRes.ok) {
+      if (!projRes || !projRes.ok) {
         console.warn("Failed to fetch projects");
       }
 
       const invData = await invRes.json();
-      const projData = projRes.ok ? await projRes.json() : [];
+      if (!Array.isArray(invData)) {
+        throw new Error("Invalid invoices response payload");
+      }
+      const projData =
+        projRes && projRes.ok ? await projRes.json().catch(() => []) : [];
 
-      if (settingsRes.ok) {
-        const settingsData = await settingsRes.json();
+      if (settingsRes && settingsRes.ok) {
+        const settingsData = await settingsRes.json().catch(() => null);
         if (settingsData && Object.keys(settingsData).length > 0) {
           setBankDetails((prev) => ({
             ...prev,
@@ -121,12 +154,21 @@ export const ClientBilling = ({ user }) => {
         };
       });
       setInvoices(mapped);
-      setProjects(projData);
+      setProjects(Array.isArray(projData) ? projData : []);
+      setBillingError("");
     } catch (e) {
       console.error("Error fetching billing data:", e);
+      const isAuthIssue = e?.status === 401 || e?.status === 403;
+      setBillingError(
+        isAuthIssue
+          ? "Your session needs to be refreshed. Please sign in again and retry."
+          : "Unable to load billing data right now. The database may be waking up — please click Retry."
+      );
       addToast("Failed to load billing data. Please try again.", "error");
+    } finally {
+      setIsLoadingBilling(false);
     }
-  }, [user.email, addToast]);
+  }, [user?.email, addToast]);
 
   useEffect(() => {
     fetchData();
@@ -684,6 +726,28 @@ export const ClientBilling = ({ user }) => {
           className="flex-1 bg-transparent border-none focus:ring-0 text-gray-900 dark:text-white placeholder-gray-400 min-h-[48px]"
         />
       </div>
+
+      {billingError && (
+        <div
+          data-testid="billing-load-error-banner"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-500/30 text-red-800 dark:text-red-200 px-4 py-3 rounded-lg"
+          role="alert"
+        >
+          <div className="flex items-start gap-3 text-sm">
+            <Icons.AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+            <span>{billingError}</span>
+          </div>
+          <button
+            type="button"
+            data-testid="retry-billing-btn"
+            disabled={isLoadingBilling}
+            onClick={() => void fetchData()}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors shrink-0"
+          >
+            {isLoadingBilling ? "Retrying..." : "Retry"}
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
         <div className="bg-white dark:bg-akatech-card p-6 rounded-lg border border-gray-200 dark:border-white/10 shadow-sm">
