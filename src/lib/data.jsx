@@ -63,150 +63,516 @@ export const RECOMMENDATIONS = [
   },
 ];
 
+const MobileBrowserFrame = ({
+  domain,
+  dark = false,
+  children,
+}) => (
+  <div
+    className={`flex flex-col h-full select-none ${
+      dark ? "bg-[#0b1120] text-white" : "bg-white text-slate-900"
+    }`}
+  >
+    {/* iOS Status Bar flanking Dynamic Island */}
+    <div
+      className={`h-11 pt-2 px-5 flex items-center justify-between text-[10px] font-semibold tracking-tight shrink-0 ${
+        dark ? "text-white/90" : "text-slate-900"
+      }`}
+    >
+      <span>9:41</span>
+      <div className="flex items-center gap-1.5">
+        <span className="flex items-end gap-[1.5px] h-2.5" aria-hidden="true">
+          <span className="w-[2px] h-1 bg-current rounded-full"></span>
+          <span className="w-[2px] h-1.5 bg-current rounded-full"></span>
+          <span className="w-[2px] h-2 bg-current rounded-full"></span>
+          <span className="w-[2px] h-2.5 bg-current rounded-full"></span>
+        </span>
+        <span className="text-[9px] font-bold">5G</span>
+        <span
+          className={`w-4 h-2.5 rounded-[3px] border p-[1px] flex items-center ${
+            dark ? "border-white/50" : "border-slate-900/60"
+          }`}
+        >
+          <span className="w-2.5 h-full bg-emerald-500 rounded-[1px]"></span>
+        </span>
+      </div>
+    </div>
+
+    {/* Website viewport */}
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {children}
+    </div>
+
+    {/* iOS Safari Bottom Address Bar */}
+    <div
+      className={`px-3 pt-1.5 pb-6 border-t shrink-0 ${
+        dark
+          ? "bg-[#0f172a]/95 border-white/10"
+          : "bg-slate-50/95 border-slate-200/80"
+      }`}
+    >
+      <div
+        className={`h-7 rounded-xl px-2.5 flex items-center justify-between text-[10px] ${
+          dark
+            ? "bg-slate-800/90 text-slate-200 border border-white/10"
+            : "bg-white text-slate-700 border border-slate-200 shadow-xs"
+        }`}
+      >
+        <span className="opacity-60 text-[9px] font-serif">AA</span>
+        <span className="flex items-center gap-1 font-medium truncate">
+          <Icons.Lock className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
+          <span className="truncate">{domain}</span>
+        </span>
+        <Icons.RefreshCw className="w-2.5 h-2.5 opacity-60 shrink-0" />
+      </div>
+    </div>
+  </div>
+);
+
 export const WEBSITE_SAMPLES = [
   {
     id: 1,
-    name: "Luxe Fashion",
-    type: "E-Commerce",
+    name: "Kumbisaly Heritage",
+    type: "Hospitality & Booking",
+    domain: "kumbisaly.com",
     content: (
-      <div className="flex flex-col h-full bg-white pt-12">
-        <div className="h-12 flex items-center justify-between px-5 border-b border-gray-50">
-          <div className="font-serif font-bold text-lg text-black tracking-tighter">
-            LUXE.
+      <MobileBrowserFrame domain="kumbisaly.com">
+        {/* Site Navbar */}
+        <div className="h-10 px-4 flex items-center justify-between border-b border-stone-100 bg-white shrink-0">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-amber-600"></span>
+            <span className="font-serif font-bold text-xs tracking-wide text-stone-900">
+              KUMBISALY
+            </span>
           </div>
-          <Icons.ShoppingBag size={18} className="text-black" />
+          <div className="flex items-center gap-2 text-[9px] font-semibold text-stone-500">
+            <span>Suites</span>
+            <span>Dining</span>
+            <span className="px-2 py-0.5 rounded-full bg-stone-900 text-white">
+              Book
+            </span>
+          </div>
         </div>
-        <div className="flex-1 overflow-hidden p-4 space-y-4">
-          <div className="relative h-44 bg-stone-100 rounded-xl overflow-hidden">
-            <div className="absolute inset-0 bg-stone-200/50"></div>
-            <div className="absolute bottom-4 left-4">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-black mb-1">
-                New Collection
+
+        {/* Hero Photo */}
+        <div className="relative h-44 shrink-0 overflow-hidden bg-stone-900">
+          <picture className="w-full h-full block">
+            <source srcSet="/showcase/hotel-hero.webp" type="image/webp" />
+            <img
+              src="/showcase/hotel-hero.jpg"
+              alt="Kumbisaly Heritage Hotel courtyard pool"
+              width="640"
+              height="360"
+              decoding="async"
+              className="w-full h-full object-cover"
+            />
+          </picture>
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
+          <div className="absolute top-2.5 left-3 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-[8px] font-semibold text-amber-300 border border-amber-400/30">
+            Tamale · Ghana
+          </div>
+          <div className="absolute bottom-3 left-3 right-3 text-white">
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-base font-bold leading-tight">
+                Heritage Courtyard Suites
+              </h3>
+              <span className="text-[9px] font-bold bg-amber-500 text-black px-1.5 py-0.5 rounded">
+                4.9 ★
+              </span>
+            </div>
+            <p className="text-[9px] text-stone-200 mt-0.5">
+              Instant confirmation · MTN MoMo & Card accepted
+            </p>
+          </div>
+        </div>
+
+        {/* Booking Bar & Room Cards */}
+        <div className="flex-1 p-3 space-y-2.5 bg-stone-50 overflow-hidden">
+          <div className="bg-white rounded-xl p-2 border border-stone-200/80 flex items-center justify-between text-[9px] shadow-xs">
+            <div>
+              <div className="text-stone-400 uppercase font-bold text-[7px]">
+                Check-in
               </div>
-              <div className="text-3xl font-serif text-black leading-none">
-                Autumn
+              <div className="font-bold text-stone-800">Dec 30 – Jan 02</div>
+            </div>
+            <div className="h-5 w-[1px] bg-stone-200"></div>
+            <div>
+              <div className="text-stone-400 uppercase font-bold text-[7px]">
+                Guests
+              </div>
+              <div className="font-bold text-stone-800">2 Adults</div>
+            </div>
+            <span className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold">
+              Search
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-white rounded-xl p-2.5 border border-stone-200/70 shadow-xs">
+              <div className="text-[8px] font-bold uppercase text-emerald-600 mb-0.5">
+                Available
+              </div>
+              <div className="text-[11px] font-bold text-stone-900 leading-tight">
+                Courtyard Suite
+              </div>
+              <div className="text-[9px] text-stone-500 mt-0.5">
+                Breakfast included
+              </div>
+              <div className="text-xs font-bold text-amber-700 mt-1.5">
+                GH₵ 850/nt
+              </div>
+            </div>
+            <div className="bg-white rounded-xl p-2.5 border border-stone-200/70 shadow-xs">
+              <div className="text-[8px] font-bold uppercase text-amber-600 mb-0.5">
+                2 Left
+              </div>
+              <div className="text-[11px] font-bold text-stone-900 leading-tight">
+                Executive Villa
+              </div>
+              <div className="text-[9px] text-stone-500 mt-0.5">
+                Private terrace
+              </div>
+              <div className="text-xs font-bold text-amber-700 mt-1.5">
+                GH₵ 1,450/nt
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="h-32 bg-gray-50 rounded-lg p-3 flex flex-col justify-end border border-gray-100">
-              <div className="h-16 bg-stone-100 rounded-md mb-2"></div>
-              <div className="text-xs font-bold text-black">$240.00</div>
-            </div>
-            <div className="h-32 bg-gray-50 rounded-lg p-3 flex flex-col justify-end border border-gray-100">
-              <div className="h-16 bg-stone-100 rounded-md mb-2"></div>
-              <div className="text-xs font-bold text-black">$185.00</div>
-            </div>
-          </div>
         </div>
-        <div className="h-16 bg-black text-white flex items-center justify-center font-bold text-xs uppercase tracking-widest">
-          Add to Bag
-        </div>
-      </div>
+      </MobileBrowserFrame>
     ),
   },
   {
     id: 2,
-    name: "FinTech Pro",
-    type: "SaaS Dashboard",
+    name: "Golden Spoon Bistro",
+    type: "Restaurant & POS",
+    domain: "goldenspoon.gh",
     content: (
-      <div className="flex flex-col h-full bg-[#0f172a] text-white pt-12">
-        <div className="h-14 flex items-center justify-between px-6">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 bg-blue-500 rounded-md"></div>
-            <span className="font-bold text-sm tracking-wide">FinTech</span>
-          </div>
-          <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600"></div>
-        </div>
-        <div className="flex-1 px-5 pt-2 space-y-5">
-          <div className="p-5 bg-slate-800/50 rounded-2xl border border-slate-700 backdrop-blur-sm">
-            <div className="text-xs text-slate-400 mb-2 font-medium">
-              Total Balance
+      <MobileBrowserFrame domain="goldenspoon.gh">
+        {/* Restaurant Header */}
+        <div className="h-10 px-4 flex items-center justify-between border-b border-stone-100 bg-white shrink-0">
+          <div>
+            <div className="font-serif font-bold text-xs text-stone-900 leading-none">
+              Golden Spoon
             </div>
-            <div className="text-3xl font-bold tracking-tight">$42,593.00</div>
-            <div className="flex items-center gap-2 mt-2">
-              <div className="bg-green-500/10 text-green-400 text-[10px] px-2 py-0.5 rounded-full font-bold">
-                +12.5%
-              </div>
-              <span className="text-[10px] text-slate-500">vs last month</span>
+            <div className="text-[8px] text-emerald-600 font-semibold mt-0.5">
+              ● Table 08 · Kitchen Open
             </div>
           </div>
-          <div className="flex gap-3">
-            <div className="flex-1 h-12 bg-blue-600 rounded-xl flex items-center justify-center text-xs font-bold shadow-lg shadow-blue-900/20">
-              Send
-            </div>
-            <div className="flex-1 h-12 bg-slate-800 rounded-xl flex items-center justify-center text-xs font-bold border border-slate-700">
-              Receive
-            </div>
-          </div>
-          <div className="space-y-3">
-            <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-              Recent Activity
-            </div>
-            <div className="h-14 bg-slate-800/30 rounded-xl flex items-center px-4 gap-4 border border-white/5">
-              <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center text-xs">
-                ↓
-              </div>
-              <div className="flex-1">
-                <div className="text-xs font-bold">Income</div>
-                <div className="text-[10px] text-slate-500">Today, 9:41 AM</div>
-              </div>
-              <div className="text-xs font-bold text-emerald-400">+$1,250</div>
-            </div>
-            <div className="h-14 bg-slate-800/30 rounded-xl flex items-center px-4 gap-4 border border-white/5">
-              <div className="w-8 h-8 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center text-xs">
-                ↑
-              </div>
-              <div className="flex-1">
-                <div className="text-xs font-bold">Netflix</div>
-                <div className="text-[10px] text-slate-500">Yesterday</div>
-              </div>
-              <div className="text-xs font-bold text-white">-$14.99</div>
-            </div>
+          <div className="flex items-center gap-1.5 bg-stone-900 text-white px-2.5 py-1 rounded-full text-[9px] font-bold">
+            <Icons.ShoppingBag size={11} />
+            <span>2</span>
           </div>
         </div>
-      </div>
+
+        {/* Dish Photo */}
+        <div className="relative h-40 shrink-0 overflow-hidden bg-stone-900">
+          <picture className="w-full h-full block">
+            <source srcSet="/showcase/restaurant-dish.webp" type="image/webp" />
+            <img
+              src="/showcase/restaurant-dish.jpg"
+              alt="Grilled Tilapia and Jollof Rice platter"
+              width="640"
+              height="360"
+              decoding="async"
+              className="w-full h-full object-cover"
+            />
+          </picture>
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent"></div>
+          <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between text-white">
+            <div>
+              <span className="text-[8px] uppercase tracking-widest font-bold text-amber-300">
+                Chef&apos;s Special
+              </span>
+              <div className="text-sm font-serif font-bold leading-tight">
+                Grilled Tilapia &amp; Smokey Jollof
+              </div>
+            </div>
+            <span className="text-xs font-bold bg-white text-stone-900 px-2 py-0.5 rounded-md">
+              GH₵ 145
+            </span>
+          </div>
+        </div>
+
+        {/* Categories & Menu Items */}
+        <div className="flex-1 p-3 space-y-2.5 bg-stone-50 overflow-hidden">
+          <div className="flex gap-1.5 text-[9px] font-bold">
+            <span className="px-2.5 py-1 rounded-full bg-amber-600 text-white">
+              Main Grill
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-white text-stone-600 border border-stone-200">
+              Sides
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-white text-stone-600 border border-stone-200">
+              Drinks
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="bg-white rounded-xl px-3 py-2 border border-stone-200/70 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-bold text-stone-900">
+                  Spicy Banku &amp; Whole Tilapia
+                </div>
+                <div className="text-[9px] text-stone-500">
+                  Fresh pepper, shito &amp; sliced onions
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold text-stone-900">
+                  GH₵ 135
+                </div>
+                <span className="text-[8px] font-bold text-amber-700">
+                  + Added
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl px-3 py-2 border border-stone-200/70 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-bold text-stone-900">
+                  Kelewele &amp; Peanut Bowl
+                </div>
+                <div className="text-[9px] text-stone-500">
+                  Ginger spiced ripe plantain
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold text-stone-900">
+                  GH₵ 65
+                </div>
+                <span className="text-[8px] font-bold text-amber-700">
+                  + Add
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-stone-900 text-white rounded-xl px-3 py-2 flex items-center justify-between text-[10px] font-bold">
+            <span>2 items · GH₵ 240.00</span>
+            <span className="text-amber-400">Pay via MoMo →</span>
+          </div>
+        </div>
+      </MobileBrowserFrame>
     ),
   },
   {
     id: 3,
-    name: "Arch Studio",
-    type: "Portfolio",
+    name: "PayHub Merchant",
+    type: "Fintech & MoMo",
+    domain: "payhub.akatech.gh",
     content: (
-      <div className="flex flex-col h-full bg-[#f0efe9] text-stone-900 pt-12">
-        <div className="h-16 flex items-center justify-between px-6">
-          <Icons.Menu size={20} className="text-stone-800" />
-          <div className="font-serif font-bold text-lg tracking-[0.2em] text-stone-800">
-            ARCH.
+      <MobileBrowserFrame domain="payhub.akatech.gh" dark>
+        <div className="h-10 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
+          <div className="flex items-center gap-2">
+            <div className="w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-[9px] font-bold text-black">
+              ₵
+            </div>
+            <span className="font-bold text-xs tracking-wide">PayHub GH</span>
+          </div>
+          <span className="text-[8px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">
+            ● Live Settlement
+          </span>
+        </div>
+
+        <div className="flex-1 p-3.5 space-y-3 overflow-hidden">
+          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-slate-800/90 to-slate-900 border border-white/10">
+            <div className="flex items-center justify-between text-[9px] text-slate-400">
+              <span>Available Settlement</span>
+              <span className="text-emerald-400 font-bold">+18.4% wk</span>
+            </div>
+            <div className="text-2xl font-bold tracking-tight text-white mt-0.5">
+              GH₵ 148,420.50
+            </div>
+            {/* Authentic inline SVG revenue curve */}
+            <svg
+              viewBox="0 0 240 48"
+              className="w-full h-11 mt-2 overflow-visible"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="payhubGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M0 38 C32 34, 48 20, 80 24 C112 28, 128 12, 160 15 C192 18, 212 6, 240 4 L240 48 L0 48 Z"
+                fill="url(#payhubGrad)"
+              />
+              <path
+                d="M0 38 C32 34, 48 20, 80 24 C112 28, 128 12, 160 15 C192 18, 212 6, 240 4"
+                fill="none"
+                stroke="#fbbf24"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-[9px] font-bold">
+            <div className="py-2 rounded-xl bg-amber-500 text-black text-center">
+              MoMo Link
+            </div>
+            <div className="py-2 rounded-xl bg-slate-800 border border-white/10 text-center">
+              Bank Payout
+            </div>
+            <div className="py-2 rounded-xl bg-slate-800 border border-white/10 text-center">
+              Invoices
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[8px] uppercase tracking-widest text-slate-400 font-bold">
+              Recent Channels
+            </div>
+            <div className="px-3 py-2 rounded-xl bg-slate-800/50 border border-white/5 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold text-white">
+                  MTN Mobile Money
+                </div>
+                <div className="text-[8px] text-slate-400">
+                  Accra Fashion Hub · 2m ago
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-400">
+                +GH₵ 4,280
+              </span>
+            </div>
+            <div className="px-3 py-2 rounded-xl bg-slate-800/50 border border-white/5 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold text-white">
+                  Telecel Cash
+                </div>
+                <div className="text-[8px] text-slate-400">
+                  Kumasi Fresh Mart · 18m ago
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-400">
+                +GH₵ 1,650
+              </span>
+            </div>
+            <div className="px-3 py-2 rounded-xl bg-slate-800/50 border border-white/5 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold text-white">
+                  Paystack Visa Card
+                </div>
+                <div className="text-[8px] text-slate-400">
+                  Osu Tech Supplies · 1h ago
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-400">
+                +GH₵ 3,120
+              </span>
+            </div>
           </div>
         </div>
-        <div className="flex-1 px-6 flex flex-col justify-center pb-10">
-          <h2 className="text-5xl font-serif font-bold leading-[0.9] mb-6 text-stone-800">
-            Modern <br />
-            <span className="text-orange-700 italic">Living</span> <br />
-            Spaces.
-          </h2>
-          <div className="w-12 h-[2px] bg-stone-300 mb-6"></div>
-          <p className="text-xs text-stone-500 mb-8 leading-relaxed max-w-[200px]">
-            Award-winning architectural visualization and sustainable design
-            concepts.
-          </p>
-          <div className="flex-1 bg-stone-300 rounded-2xl relative overflow-hidden shadow-lg">
-            <div className="absolute inset-0 bg-stone-800/5 mix-blend-multiply"></div>
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="w-16 h-16 border border-white/50 rounded-full flex items-center justify-center backdrop-blur-sm">
-                <span className="text-white text-xs">Play</span>
+      </MobileBrowserFrame>
+    ),
+  },
+  {
+    id: 4,
+    name: "ScholarHub Portal",
+    type: "School & LMS",
+    domain: "portal.akatech.edu.gh",
+    content: (
+      <MobileBrowserFrame domain="portal.akatech.edu.gh">
+        <div className="h-10 px-4 flex items-center justify-between border-b border-slate-100 bg-white shrink-0">
+          <div className="flex items-center gap-1.5">
+            <span className="w-5 h-5 rounded-lg bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">
+              S
+            </span>
+            <span className="font-bold text-xs text-slate-900">ScholarHub</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[8px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+              Term 2
+            </span>
+            <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-[8px] font-bold flex items-center justify-center">
+              KA
+            </span>
+          </div>
+        </div>
+
+        <div className="relative h-36 shrink-0 overflow-hidden bg-slate-900">
+          <picture className="w-full h-full block">
+            <source srcSet="/showcase/campus-portal.webp" type="image/webp" />
+            <img
+              src="/showcase/campus-portal.jpg"
+              alt="Modern digital campus learning atrium"
+              width="640"
+              height="360"
+              decoding="async"
+              className="w-full h-full object-cover"
+            />
+          </picture>
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent"></div>
+          <div className="absolute bottom-2.5 left-3 right-3 text-white">
+            <div className="text-[8px] uppercase tracking-widest text-indigo-300 font-bold">
+              Student &amp; LMS Portal
+            </div>
+            <div className="text-sm font-serif font-bold leading-tight">
+              Welcome, Kwame Asante
+            </div>
+            <div className="text-[9px] text-slate-200">
+              B.Sc. Computer Science · Year 3
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 p-3 space-y-2.5 bg-slate-50 overflow-hidden">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-white rounded-xl p-2.5 border border-slate-200/80">
+              <div className="text-[8px] font-bold uppercase text-slate-400">
+                Attendance
+              </div>
+              <div className="text-base font-bold text-slate-900 mt-0.5">
+                96.4%
+              </div>
+              <div className="text-[8px] text-emerald-600 font-semibold">
+                Above 85% target
               </div>
             </div>
-            <div className="absolute bottom-0 left-0 w-full bg-white/90 backdrop-blur p-4 flex justify-between items-center">
-              <span className="text-[10px] font-bold uppercase tracking-wider">
-                The Villa
+            <div className="bg-white rounded-xl p-2.5 border border-slate-200/80">
+              <div className="text-[8px] font-bold uppercase text-slate-400">
+                Term Fees
+              </div>
+              <div className="text-base font-bold text-emerald-600 mt-0.5">
+                Paid ✓
+              </div>
+              <div className="text-[8px] text-slate-500">GH₵ 2,400 cleared</div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/80 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold text-slate-900">
+                  Systems Architecture Lab
+                </div>
+                <div className="text-[8px] text-slate-500">
+                  10:30 AM · Block B / Live Stream
+                </div>
+              </div>
+              <span className="px-2 py-1 rounded-md bg-indigo-600 text-white text-[8px] font-bold">
+                Join
               </span>
-              <span className="text-[10px]">01/04</span>
+            </div>
+            <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/80 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold text-slate-900">
+                  Term Report Card Ready
+                </div>
+                <div className="text-[8px] text-slate-500">
+                  GPA 3.86 · PDF Transcript
+                </div>
+              </div>
+              <span className="text-[9px] font-bold text-indigo-600">
+                Download
+              </span>
             </div>
           </div>
         </div>
-      </div>
+      </MobileBrowserFrame>
     ),
   },
 ];

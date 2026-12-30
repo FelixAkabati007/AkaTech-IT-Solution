@@ -12,13 +12,15 @@ import { WEBSITE_SAMPLES } from "@lib/data";
  */
 export const Hero = () => {
   const [currentSample, setCurrentSample] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
+    if (isPaused) return;
     const interval = setInterval(() => {
       setCurrentSample((prev) => (prev + 1) % WEBSITE_SAMPLES.length);
-    }, 4000);
+    }, 4500);
     return () => clearInterval(interval);
-  }, []);
+  }, [isPaused]);
 
   return (
     <section className="relative min-h-screen flex items-center justify-center pt-20 pb-20 md:pb-24 overflow-hidden bg-hero-glow-light dark:bg-hero-glow transition-colors duration-300">
@@ -198,6 +200,8 @@ export const Hero = () => {
 
           <div
             data-testid="hero-iphone-frame"
+            onMouseEnter={() => setIsPaused(true)}
+            onMouseLeave={() => setIsPaused(false)}
             className="relative w-[280px] h-[580px] md:w-[320px] md:h-[650px] bg-black rounded-[55px] device-frame z-20 shadow-2xl overflow-hidden transition-all duration-500"
           >
             <div className="absolute top-24 -left-[2px] w-[3px] h-8 bg-gray-700 rounded-l-md"></div>
@@ -205,39 +209,44 @@ export const Hero = () => {
             <div className="absolute top-28 -right-[2px] w-[3px] h-20 bg-gray-700 rounded-r-md"></div>
 
             <div className="absolute top-0 left-0 right-0 h-full w-full rounded-[48px] border-[8px] border-black overflow-hidden bg-black">
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 w-32 h-9 bg-black rounded-full z-50 flex items-center justify-center gap-4 pointer-events-none">
-                <div className="w-2 h-2 rounded-full bg-[#1a1a1a]/80"></div>
+              <div className="absolute top-2.5 left-1/2 -translate-x-1/2 w-24 h-7 bg-black rounded-full z-50 flex items-center justify-end pr-2.5 pointer-events-none">
+                <div className="w-2.5 h-2.5 rounded-full bg-[#1a1a1a] border border-white/10"></div>
               </div>
 
               <div className="w-full h-full relative">
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={currentSample}
-                    initial={{ opacity: 0, scale: 1.05 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.6 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.99 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.4 }}
                     className="w-full h-full bg-white dark:bg-akatech-dark"
                   >
                     {WEBSITE_SAMPLES[currentSample].content}
                   </motion.div>
                 </AnimatePresence>
 
-                <div className="absolute inset-0 pointer-events-none bg-gradient-to-tr from-white/10 to-transparent z-40 rounded-[40px] opacity-50"></div>
+                <div className="absolute inset-0 pointer-events-none bg-gradient-to-tr from-white/10 to-transparent z-40 rounded-[40px] opacity-40"></div>
 
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2 z-50">
-                  {WEBSITE_SAMPLES.map((_, idx) => (
-                    <div
-                      key={idx}
+                <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-50 px-2 py-0.5 rounded-full bg-black/25 backdrop-blur-xs">
+                  {WEBSITE_SAMPLES.map((sample, idx) => (
+                    <button
+                      type="button"
+                      key={sample.id}
+                      aria-label={`View ${sample.name} preview`}
+                      aria-pressed={idx === currentSample}
                       onClick={() => setCurrentSample(idx)}
-                      className={`w-1.5 h-1.5 rounded-full cursor-pointer transition-all shadow-sm ${
-                        idx === currentSample ? "bg-white w-4" : "bg-white/50"
+                      className={`h-1.5 rounded-full cursor-pointer transition-all ${
+                        idx === currentSample
+                          ? "bg-akatech-gold w-4"
+                          : "bg-white/60 hover:bg-white w-1.5"
                       }`}
-                    ></div>
+                    />
                   ))}
                 </div>
 
-                <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-32 h-1 bg-white/50 rounded-full z-50"></div>
+                <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-28 h-1 bg-slate-400/50 rounded-full z-50 pointer-events-none"></div>
               </div>
             </div>
           </div>

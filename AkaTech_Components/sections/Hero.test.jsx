@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { Hero } from "./Hero.jsx";
 
-describe("Hero section showcase badges", () => {
+describe("Hero section showcase badges and iPhone websites", () => {
   it("renders the Analytics card in front of the iPhone frame across viewports", () => {
     render(<Hero />);
 
@@ -17,5 +17,33 @@ describe("Hero section showcase badges", () => {
     expect(analyticsImg.getAttribute("src")).toBe("/analytics-3d.jpg");
     expect(screen.getByText("Analytics")).toBeTruthy();
     expect(screen.getByText("Real-time Data")).toBeTruthy();
+  });
+
+  it("cycles through 4 realistic Ghanaian websites inside iOS browser chrome", async () => {
+    render(<Hero />);
+
+    expect(screen.getByText("kumbisaly.com")).toBeTruthy();
+    expect(screen.getByText("Heritage Courtyard Suites")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /View Golden Spoon Bistro preview/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByText("goldenspoon.gh")).toBeTruthy();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /View PayHub Merchant preview/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByText("payhub.akatech.gh")).toBeTruthy();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /View ScholarHub Portal preview/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByText("portal.akatech.edu.gh")).toBeTruthy();
+    });
   });
 });
