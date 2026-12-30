@@ -52,8 +52,14 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
 
   useEffect(() => {
     if (!user?.email) return;
+    let isMounted = true;
+    let inFlight = false;
+    let debounceTimer = null;
+    let lastFocusFetchAt = 0;
 
     const fetchData = async () => {
+      if (inFlight || !isMounted) return;
+      inFlight = true;
       try {
         const [projRes, tickRes, invRes, subRes] = await Promise.all([
           fetch("/api/client/projects", {
@@ -74,6 +80,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
           }).catch(() => null),
         ]);
 
+        if (!isMounted) return;
         let activeProjectsCount = 0;
         let activeTicketsCount = 0;
         let invoicesDueAmount = 0;
@@ -173,8 +180,16 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
       } catch (e) {
         console.error("Dashboard fetch failed", e);
       } finally {
-        setHasLoaded(true);
+        inFlight = false;
+        if (isMounted) setHasLoaded(true);
       }
+    };
+
+    const scheduleCoalescedFetch = () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        void fetchData();
+      }, 250);
     };
 
     const syncEvents = [
@@ -198,13 +213,17 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
     ];
 
     if (socket) {
-      syncEvents.forEach((evt) => socket.on(evt, fetchData));
+      syncEvents.forEach((evt) => socket.on(evt, scheduleCoalescedFetch));
     }
 
-    const handleRefreshEvent = () => fetchData();
+    const handleRefreshEvent = () => scheduleCoalescedFetch();
     const handleVisibilityOrFocus = () => {
       if (typeof document === "undefined" || !document.hidden) {
-        fetchData();
+        const now = Date.now();
+        if (now - lastFocusFetchAt > 8000) {
+          lastFocusFetchAt = now;
+          scheduleCoalescedFetch();
+        }
       }
     };
 
@@ -218,12 +237,14 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
     fetchData();
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
-        fetchData();
+        void fetchData();
       }
-    }, 30000);
+    }, 45000);
     return () => {
+      isMounted = false;
+      clearTimeout(debounceTimer);
       if (socket) {
-        syncEvents.forEach((evt) => socket.off(evt, fetchData));
+        syncEvents.forEach((evt) => socket.off(evt, scheduleCoalescedFetch));
       }
       window.removeEventListener("dashboardUpdated", handleRefreshEvent);
       window.removeEventListener("billingUpdated", handleRefreshEvent);
@@ -509,7 +530,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
       </div>
 
       {/* Main Content Area */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 deferred-panel">
         {/* Project Timeline Preview */}
         <div className="xl:col-span-2 bg-white dark:bg-akatech-card p-6 md:p-8 rounded-xl border border-gray-100 dark:border-white/5 shadow-lg dark:shadow-none transition-all duration-500 h-full flex flex-col">
           <div className="flex justify-between items-end mb-8 border-b border-gray-100 dark:border-white/5 pb-4">

@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
-import { jsPDF } from "jspdf";
 
 export const AdminClients = () => {
   const [users, setUsers] = useState([]);
@@ -304,7 +303,8 @@ export const AdminClients = () => {
     try {
       const totalAmount = calculateTotal();
 
-      // 1. Generate PDF
+      // 1. Generate PDF (loaded on demand)
+      const { jsPDF } = await import("jspdf");
       const doc = new jsPDF();
       doc.setFontSize(20);
       doc.text("INVOICE", 105, 20, null, null, "center");

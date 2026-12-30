@@ -26,103 +26,89 @@ let cachedHealthSize = {
   updatedAt: 0,
 };
 
-// Dashboard Stats
+// Dashboard Stats (single-row PostgreSQL aggregates — avoids full-table transfers)
 const getDashboardStats = async () => {
-  if (!db) return null;
+  const reader = dbRead || db;
+  if (!reader) return null;
   try {
+    const safeInvAmountSql = sql`CASE
+      WHEN REGEXP_REPLACE(COALESCE(${invoices.amount}, ''), '[^0-9.]', '', 'g') ~ '^[0-9]+(\\.[0-9]+)?$'
+      THEN REGEXP_REPLACE(COALESCE(${invoices.amount}, ''), '[^0-9.]', '', 'g')::double precision
+      ELSE 0
+    END`;
+
     const [
-      usersCount,
-      allProjects,
-      allTickets,
-      allInvoices,
-      allSubscriptions,
-    ] = await Promise.all([
-      db
-        .select({ count: sql`count(*)` })
-        .from(users)
-        .then((res) => parseInt(res[0].count)),
-      db.select({ status: projects.status }).from(projects),
-      db.select({ status: tickets.status }).from(tickets),
-      db
-        .select({ status: invoices.status, amount: invoices.amount })
-        .from(invoices),
-      db.select({ status: subscriptions.status }).from(subscriptions),
-    ]);
-
-    const norm = (val) => String(val || "").trim().toLowerCase();
-
-    const activeProjectsCount = allProjects.filter(
-      (p) => !["completed", "rejected", "declined"].includes(norm(p.status))
-    ).length;
-    const pendingProjectsCount = allProjects.filter(
-      (p) => (norm(p.status) || "pending") === "pending"
-    ).length;
-    const inProgressProjectsCount = allProjects.filter((p) =>
-      ["in-progress", "in progress"].includes(norm(p.status))
-    ).length;
-    const completedProjectsCount = allProjects.filter(
-      (p) => norm(p.status) === "completed"
-    ).length;
-    const declinedProjectsCount = allProjects.filter((p) =>
-      ["rejected", "declined"].includes(norm(p.status))
-    ).length;
-
-    const pendingTicketsCount = allTickets.filter(
-      (t) => !["resolved", "closed"].includes(norm(t.status))
-    ).length;
-    const resolvedTicketsCount = allTickets.filter((t) =>
-      ["resolved", "closed"].includes(norm(t.status))
-    ).length;
-
-    const parseAmount = (amount) => {
-      const cleanAmount = amount ? amount.replace(/[^0-9.]/g, "") : "0";
-      return parseFloat(cleanAmount) || 0;
-    };
-
-    const paidInvoices = allInvoices.filter((inv) => norm(inv.status) === "paid");
-    const requestedInvoices = allInvoices.filter(
-      (inv) => norm(inv.status) === "requested"
-    );
-    const outstandingInvoices = allInvoices.filter(
-      (inv) => !["paid", "cancelled"].includes(norm(inv.status))
+      userAgg,
+      projectAgg,
+      ticketAgg,
+      invoiceAgg,
+      subAgg,
+    ] = await withDbRetry(() =>
+      Promise.all([
+        reader.select({ count: sql`COUNT(*)::int` }).from(users),
+        reader
+          .select({
+            total: sql`COUNT(*)::int`,
+            active: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${projects.status}, ''))) NOT IN ('completed', 'rejected', 'declined'))::int`,
+            pending: sql`COUNT(*) FILTER (WHERE COALESCE(NULLIF(LOWER(TRIM(${projects.status})), ''), 'pending') = 'pending')::int`,
+            inProgress: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${projects.status}, ''))) IN ('in-progress', 'in progress'))::int`,
+            completed: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${projects.status}, ''))) = 'completed')::int`,
+            declined: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${projects.status}, ''))) IN ('rejected', 'declined'))::int`,
+          })
+          .from(projects),
+        reader
+          .select({
+            total: sql`COUNT(*)::int`,
+            pending: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${tickets.status}, ''))) NOT IN ('resolved', 'closed'))::int`,
+            resolved: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${tickets.status}, ''))) IN ('resolved', 'closed'))::int`,
+          })
+          .from(tickets),
+        reader
+          .select({
+            total: sql`COUNT(*)::int`,
+            paidCount: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${invoices.status}, ''))) = 'paid')::int`,
+            requestedCount: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${invoices.status}, ''))) = 'requested')::int`,
+            outstandingCount: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${invoices.status}, ''))) NOT IN ('paid', 'cancelled'))::int`,
+            totalRevenue: sql`COALESCE(SUM(${safeInvAmountSql}) FILTER (WHERE LOWER(TRIM(COALESCE(${invoices.status}, ''))) = 'paid'), 0)::double precision`,
+            outstandingRevenue: sql`COALESCE(SUM(${safeInvAmountSql}) FILTER (WHERE LOWER(TRIM(COALESCE(${invoices.status}, ''))) NOT IN ('paid', 'cancelled')), 0)::double precision`,
+          })
+          .from(invoices),
+        reader
+          .select({
+            total: sql`COUNT(*)::int`,
+            pending: sql`COUNT(*) FILTER (WHERE COALESCE(NULLIF(LOWER(TRIM(${subscriptions.status})), ''), 'pending') = 'pending')::int`,
+            active: sql`COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(${subscriptions.status}, ''))) = 'active')::int`,
+          })
+          .from(subscriptions),
+      ])
     );
 
-    const totalRevenue = paidInvoices.reduce(
-      (acc, inv) => acc + parseAmount(inv.amount),
-      0
-    );
-    const outstandingRevenue = outstandingInvoices.reduce(
-      (acc, inv) => acc + parseAmount(inv.amount),
-      0
-    );
-
-    const pendingSubscriptionsCount = allSubscriptions.filter(
-      (s) => (norm(s.status) || "pending") === "pending"
-    ).length;
-    const activeSubscriptionsCount = allSubscriptions.filter(
-      (s) => norm(s.status) === "active"
-    ).length;
+    const u = userAgg?.[0] || {};
+    const p = projectAgg?.[0] || {};
+    const t = ticketAgg?.[0] || {};
+    const i = invoiceAgg?.[0] || {};
+    const s = subAgg?.[0] || {};
 
     return {
-      totalUsers: usersCount,
-      activeProjects: activeProjectsCount,
-      totalProjects: allProjects.length,
-      pendingProjects: pendingProjectsCount,
-      inProgressProjects: inProgressProjectsCount,
-      completedProjects: completedProjectsCount,
-      declinedProjects: declinedProjectsCount,
-      pendingTickets: pendingTicketsCount,
-      totalTickets: allTickets.length,
-      resolvedTickets: resolvedTicketsCount,
-      totalRevenue,
-      outstandingRevenue,
-      totalInvoices: allInvoices.length,
-      paidInvoicesCount: paidInvoices.length,
-      outstandingInvoicesCount: outstandingInvoices.length,
-      requestedInvoicesCount: requestedInvoices.length,
-      totalSubscriptions: allSubscriptions.length,
-      pendingSubscriptions: pendingSubscriptionsCount,
-      activeSubscriptions: activeSubscriptionsCount,
+      totalUsers: Number(u.count || 0),
+      activeProjects: Number(p.active || 0),
+      totalProjects: Number(p.total || 0),
+      pendingProjects: Number(p.pending || 0),
+      inProgressProjects: Number(p.inProgress || 0),
+      completedProjects: Number(p.completed || 0),
+      declinedProjects: Number(p.declined || 0),
+      pendingTickets: Number(t.pending || 0),
+      totalTickets: Number(t.total || 0),
+      resolvedTickets: Number(t.resolved || 0),
+      totalRevenue: Number(i.totalRevenue || 0),
+      outstandingRevenue: Number(i.outstandingRevenue || 0),
+      totalInvoices: Number(i.total || 0),
+      paidInvoicesCount: Number(i.paidCount || 0),
+      outstandingInvoicesCount: Number(i.outstandingCount || 0),
+      requestedInvoicesCount: Number(i.requestedCount || 0),
+      totalSubscriptions: Number(s.total || 0),
+      pendingSubscriptions: Number(s.pending || 0),
+      activeSubscriptions: Number(s.active || 0),
     };
   } catch (error) {
     console.error("Error in getDashboardStats:", error);
@@ -281,13 +267,17 @@ const createUser = async (userData) => {
 };
 
 const getAllUsers = async () => {
-  if (!db) return [];
-  return await db.select().from(users);
+  const reader = dbRead || db;
+  if (!reader) return [];
+  return await withDbRetry(() => reader.select().from(users));
 };
 
 const getClients = async () => {
-  if (!db) return [];
-  return await db.select().from(users).where(eq(users.role, "client"));
+  const reader = dbRead || db;
+  if (!reader) return [];
+  return await withDbRetry(() =>
+    reader.select().from(users).where(eq(users.role, "client"))
+  );
 };
 
 // Projects
@@ -298,17 +288,24 @@ const createProject = async (projectData) => {
 };
 
 const getAllProjects = async () => {
-  if (!db) return [];
-  return await db.select().from(projects).orderBy(desc(projects.createdAt));
+  const reader = dbRead || db;
+  if (!reader) return [];
+  return await withDbRetry(() =>
+    reader.select().from(projects).orderBy(desc(projects.createdAt))
+  );
 };
 
 const getProjectsByEmail = async (email) => {
-  if (!db) return [];
-  return await db.select().from(projects).where(eq(projects.email, email));
+  const reader = dbRead || db;
+  if (!reader) return [];
+  return await withDbRetry(() =>
+    reader.select().from(projects).where(eq(projects.email, email))
+  );
 };
 
 const getProjectsForUser = async ({ userId, email }) => {
-  if (!db) return [];
+  const reader = dbRead || db;
+  if (!reader) return [];
 
   const conditions = [];
   if (userId) conditions.push(eq(projects.userId, userId));
@@ -316,11 +313,13 @@ const getProjectsForUser = async ({ userId, email }) => {
 
   if (conditions.length === 0) return [];
 
-  return await db
-    .select()
-    .from(projects)
-    .where(or(...conditions))
-    .orderBy(desc(projects.createdAt));
+  return await withDbRetry(() =>
+    reader
+      .select()
+      .from(projects)
+      .where(or(...conditions))
+      .orderBy(desc(projects.createdAt))
+  );
 };
 
 // Messages
@@ -331,8 +330,11 @@ const createMessage = async (messageData) => {
 };
 
 const getAllMessages = async () => {
-  if (!db) return [];
-  return await db.select().from(messages).orderBy(desc(messages.createdAt));
+  const reader = dbRead || db;
+  if (!reader) return [];
+  return await withDbRetry(() =>
+    reader.select().from(messages).orderBy(desc(messages.createdAt))
+  );
 };
 
 const deleteMessage = async (id) => {
@@ -347,8 +349,9 @@ const createNotification = async (notifData) => {
   return result[0];
 };
 
-const getNotificationsByUserId = async (userId, role) => {
-  if (!db) return [];
+const getNotificationsByUserId = async (userId, role, limit = 50) => {
+  const reader = dbRead || db;
+  if (!reader) return [];
   const conditions = [
     eq(notifications.userId, userId),
     eq(notifications.target, "all"),
@@ -357,11 +360,14 @@ const getNotificationsByUserId = async (userId, role) => {
     conditions.push(eq(notifications.target, "admin"));
   }
 
-  return await db
-    .select()
-    .from(notifications)
-    .where(or(...conditions))
-    .orderBy(desc(notifications.createdAt));
+  return await withDbRetry(() =>
+    reader
+      .select()
+      .from(notifications)
+      .where(or(...conditions))
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit)
+  );
 };
 
 // Audit Logs
@@ -371,12 +377,15 @@ const createAuditLog = async (logData) => {
 };
 
 const getAllAuditLogs = async (limit = 200) => {
-  if (!db) return [];
-  return await db
-    .select()
-    .from(auditLogs)
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(limit);
+  const reader = dbRead || db;
+  if (!reader) return [];
+  return await withDbRetry(() =>
+    reader
+      .select()
+      .from(auditLogs)
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit)
+  );
 };
 
 // Signup Progress

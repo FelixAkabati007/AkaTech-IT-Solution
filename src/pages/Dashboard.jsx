@@ -1,6 +1,21 @@
-import React from "react";
-import { AdminLayout } from "../components/admin/AdminLayout";
-import { ClientLayout } from "../components/client/ClientLayout";
+import React, { Suspense, lazy } from "react";
+
+const AdminLayout = lazy(() =>
+  import("../components/admin/AdminLayout").then((m) => ({
+    default: m.AdminLayout,
+  }))
+);
+const ClientLayout = lazy(() =>
+  import("../components/client/ClientLayout").then((m) => ({
+    default: m.ClientLayout,
+  }))
+);
+
+const PortalShellFallback = () => (
+  <div className="min-h-screen bg-gray-100 dark:bg-akatech-dark flex items-center justify-center">
+    <div className="w-8 h-8 border-2 border-akatech-gold border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 
 export const Dashboard = ({ user, onLogout, onUserUpdate, initialTab }) => {
   const isStaff = [
@@ -10,22 +25,22 @@ export const Dashboard = ({ user, onLogout, onUserUpdate, initialTab }) => {
     "finance",
   ].includes(user?.role);
 
-  if (isStaff) {
-    return (
-      <AdminLayout
-        user={user}
-        onLogout={onLogout}
-        onUserUpdate={onUserUpdate}
-      />
-    );
-  }
-
   return (
-    <ClientLayout
-      user={user}
-      onLogout={onLogout}
-      onUserUpdate={onUserUpdate}
-      initialTab={initialTab}
-    />
+    <Suspense fallback={<PortalShellFallback />}>
+      {isStaff ? (
+        <AdminLayout
+          user={user}
+          onLogout={onLogout}
+          onUserUpdate={onUserUpdate}
+        />
+      ) : (
+        <ClientLayout
+          user={user}
+          onLogout={onLogout}
+          onUserUpdate={onUserUpdate}
+          initialTab={initialTab}
+        />
+      )}
+    </Suspense>
   );
 };

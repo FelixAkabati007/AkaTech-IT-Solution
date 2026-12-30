@@ -1,16 +1,32 @@
-import React, { useState, useEffect, Suspense, useRef } from "react";
+import React, { useState, useEffect, Suspense, lazy, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { Logo } from "@components/ui/Logo";
 import { ConnectionStatus } from "../shared/ConnectionStatus";
 import { ErrorBoundary } from "../shared/ErrorBoundary";
 import { ClientDashboard } from "./ClientDashboard";
-import { ClientProjects } from "./ClientProjects";
-import { ClientBilling } from "./ClientBilling";
-import { ClientSupport } from "./ClientSupport";
-import { ClientProfile } from "./ClientProfile";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
+
+const ClientProjects = lazy(() =>
+  import("./ClientProjects").then((m) => ({ default: m.ClientProjects }))
+);
+const ClientBilling = lazy(() =>
+  import("./ClientBilling").then((m) => ({ default: m.ClientBilling }))
+);
+const ClientSupport = lazy(() =>
+  import("./ClientSupport").then((m) => ({ default: m.ClientSupport }))
+);
+const ClientProfile = lazy(() =>
+  import("./ClientProfile").then((m) => ({ default: m.ClientProfile }))
+);
+
+const CLIENT_TAB_PREFETCH = {
+  projects: () => import("./ClientProjects"),
+  billing: () => import("./ClientBilling"),
+  support: () => import("./ClientSupport"),
+  profile: () => import("./ClientProfile"),
+};
 
 export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
   const [activeTab, setActiveTab] = useState(initialTab || "dashboard");
@@ -24,8 +40,16 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const hasCheckedInitialInvoices = useRef(false);
+  const syncDebounceRef = useRef(null);
   const { socket } = useSyncStatus();
   const { addToast } = useToast();
+
+  const prefetchTab = (tabId) => {
+    const loader = CLIENT_TAB_PREFETCH[tabId];
+    if (typeof loader === "function") {
+      void loader();
+    }
+  };
 
   // Notification & Billing Badge State
   const [notifications, setNotifications] = useState([]);
@@ -140,33 +164,45 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
       }
     };
 
-    const handleSync = () => {
-      fetchNotifications();
-      checkInvoices();
+    const scheduleSync = () => {
+      clearTimeout(syncDebounceRef.current);
+      syncDebounceRef.current = setTimeout(() => {
+        fetchNotifications();
+        checkInvoices();
+      }, 250);
+    };
+
+    const scheduleInvoices = () => {
+      clearTimeout(syncDebounceRef.current);
+      syncDebounceRef.current = setTimeout(() => {
+        checkInvoices();
+      }, 250);
     };
 
     socket.on("notification", handleNotification);
-    socket.on("dashboard_update", handleSync);
-    socket.on("invoice_created", checkInvoices);
-    socket.on("invoice_generated", checkInvoices);
-    socket.on("invoice_updated", checkInvoices);
-    socket.on("invoice_paid", checkInvoices);
-    socket.on("invoice_deleted", checkInvoices);
+    socket.on("dashboard_update", scheduleSync);
+    socket.on("invoice_created", scheduleInvoices);
+    socket.on("invoice_generated", scheduleInvoices);
+    socket.on("invoice_updated", scheduleInvoices);
+    socket.on("invoice_paid", scheduleInvoices);
+    socket.on("invoice_deleted", scheduleInvoices);
 
     return () => {
+      clearTimeout(syncDebounceRef.current);
       socket.off("notification", handleNotification);
-      socket.off("dashboard_update", handleSync);
-      socket.off("invoice_created", checkInvoices);
-      socket.off("invoice_generated", checkInvoices);
-      socket.off("invoice_updated", checkInvoices);
-      socket.off("invoice_paid", checkInvoices);
-      socket.off("invoice_deleted", checkInvoices);
+      socket.off("dashboard_update", scheduleSync);
+      socket.off("invoice_created", scheduleInvoices);
+      socket.off("invoice_generated", scheduleInvoices);
+      socket.off("invoice_updated", scheduleInvoices);
+      socket.off("invoice_paid", scheduleInvoices);
+      socket.off("invoice_deleted", scheduleInvoices);
     };
   }, [socket, user]);
 
   // Keep unpaid invoices badge synced on initial load and local billing mutations
   useEffect(() => {
     if (!user) return;
+    let localTimer = null;
     const checkInvoices = async () => {
       try {
         const res = await fetch("/api/client/invoices", {
@@ -192,12 +228,16 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
     }
 
     const handleLocalSync = () => {
-      checkInvoices();
-      fetchNotifications();
+      clearTimeout(localTimer);
+      localTimer = setTimeout(() => {
+        checkInvoices();
+        fetchNotifications();
+      }, 250);
     };
     window.addEventListener("billingUpdated", handleLocalSync);
     window.addEventListener("dashboardUpdated", handleLocalSync);
     return () => {
+      clearTimeout(localTimer);
       window.removeEventListener("billingUpdated", handleLocalSync);
       window.removeEventListener("dashboardUpdated", handleLocalSync);
     };
@@ -268,7 +308,15 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
 
   const renderContent = () => (
     <ErrorBoundary>
-      {renderTabBody()}
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center py-20">
+            <div className="w-8 h-8 border-2 border-akatech-gold border-t-transparent rounded-full animate-spin" />
+          </div>
+        }
+      >
+        {renderTabBody()}
+      </Suspense>
     </ErrorBoundary>
   );
 
@@ -322,6 +370,8 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
           {menuItems.map((item, idx) => (
             <button
               key={item.id}
+              onMouseEnter={() => prefetchTab(item.id)}
+              onFocus={() => prefetchTab(item.id)}
               onClick={() => {
                 setActiveTab(item.id);
                 setIsMobileSidebarOpen(false);

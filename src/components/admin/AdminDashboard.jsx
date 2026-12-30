@@ -40,24 +40,58 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
   const canAccessFinance = isFullAdmin || role === "finance";
 
   useEffect(() => {
+    let isMounted = true;
+    let inFlight = false;
+    let debounceTimer = null;
+    let lastFocusFetchAt = 0;
+
     const fetchData = async () => {
+      if (inFlight || !isMounted) return;
+      inFlight = true;
       try {
-        const [statsRes, logsRes, healthRes, subsRes, projectsRes] =
-          await Promise.all([
-            fetch("/api/admin/stats", { credentials: "include", cache: "no-store" }),
-            fetch("/api/admin/audit-logs", { credentials: "include", cache: "no-store" }).catch(
-              () => null
-            ),
-            fetch("/api/admin/system-health", { credentials: "include", cache: "no-store" }).catch(
-              () => null
-            ),
-            canAccessFinance
+        const [statsRes, logsRes, healthRes] = await Promise.all([
+          fetch("/api/admin/stats", { credentials: "include", cache: "no-store" }),
+          fetch("/api/admin/audit-logs?limit=6", {
+            credentials: "include",
+            cache: "no-store",
+          }).catch(() => null),
+          fetch("/api/admin/system-health", {
+            credentials: "include",
+            cache: "no-store",
+          }).catch(() => null),
+        ]);
+
+        if (!statsRes.ok) throw new Error("Failed to fetch stats");
+
+        const data = await statsRes.json();
+        if (!isMounted) return;
+        setStats(data);
+
+        const statsHasSubs =
+          typeof data?.totalSubscriptions === "number" &&
+          typeof data?.pendingSubscriptions === "number";
+        const statsHasProjects =
+          typeof data?.totalProjects === "number" &&
+          typeof data?.pendingProjects === "number";
+
+        let pendingSubscriptions = statsHasSubs ? data.pendingSubscriptions : 0;
+        let activeSubscriptions = statsHasSubs ? Number(data.activeSubscriptions || 0) : 0;
+        let totalSubscriptions = statsHasSubs ? data.totalSubscriptions : 0;
+        let pendingProjects = statsHasProjects ? data.pendingProjects : 0;
+        let inProgressProjects = statsHasProjects ? Number(data.inProgressProjects || 0) : 0;
+        let completedProjects = statsHasProjects ? Number(data.completedProjects || 0) : 0;
+        let totalProjects = statsHasProjects ? data.totalProjects : 0;
+
+        // Only fetch extra endpoints when stats response lacks workflow breakdown (e.g. legacy mocks)
+        if ((!statsHasSubs && canAccessFinance) || (!statsHasProjects && canAccessProjects)) {
+          const [subsRes, projectsRes] = await Promise.all([
+            !statsHasSubs && canAccessFinance
               ? fetch("/api/subscriptions?limit=50", {
                   credentials: "include",
                   cache: "no-store",
                 }).catch(() => null)
               : Promise.resolve(null),
-            canAccessProjects
+            !statsHasProjects && canAccessProjects
               ? fetch("/api/admin/projects", {
                   credentials: "include",
                   cache: "no-store",
@@ -65,53 +99,42 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
               : Promise.resolve(null),
           ]);
 
-        if (!statsRes.ok) throw new Error("Failed to fetch stats");
-
-        const data = await statsRes.json();
-        setStats(data);
-
-        let pendingSubscriptions = 0;
-        let activeSubscriptions = 0;
-        let totalSubscriptions = 0;
-        let pendingProjects = 0;
-        let inProgressProjects = 0;
-        let completedProjects = 0;
-        let totalProjects = 0;
-
-        if (subsRes && subsRes.ok) {
-          const subJson = await subsRes.json().catch(() => null);
-          const list = Array.isArray(subJson?.data)
-            ? subJson.data
-            : Array.isArray(subJson)
-              ? subJson
-              : [];
-          totalSubscriptions =
-            typeof subJson?.total === "number" ? subJson.total : list.length;
-          pendingSubscriptions = list.filter(
-            (s) => (String(s.status || "").trim().toLowerCase() || "pending") === "pending"
-          ).length;
-          activeSubscriptions = list.filter(
-            (s) => String(s.status || "").trim().toLowerCase() === "active"
-          ).length;
-        }
-
-        if (projectsRes && projectsRes.ok) {
-          const projList = await projectsRes.json().catch(() => []);
-          if (Array.isArray(projList)) {
-            totalProjects = projList.length;
-            pendingProjects = projList.filter(
-              (p) => (String(p.status || "pending").trim().toLowerCase() || "pending") === "pending"
+          if (subsRes && subsRes.ok) {
+            const subJson = await subsRes.json().catch(() => null);
+            const list = Array.isArray(subJson?.data)
+              ? subJson.data
+              : Array.isArray(subJson)
+                ? subJson
+                : [];
+            totalSubscriptions =
+              typeof subJson?.total === "number" ? subJson.total : list.length;
+            pendingSubscriptions = list.filter(
+              (s) => (String(s.status || "").trim().toLowerCase() || "pending") === "pending"
             ).length;
-            inProgressProjects = projList.filter((p) => {
-              const st = String(p.status || "").trim().toLowerCase();
-              return st === "in-progress" || st === "in progress";
-            }).length;
-            completedProjects = projList.filter(
-              (p) => String(p.status || "").trim().toLowerCase() === "completed"
+            activeSubscriptions = list.filter(
+              (s) => String(s.status || "").trim().toLowerCase() === "active"
             ).length;
+          }
+
+          if (projectsRes && projectsRes.ok) {
+            const projList = await projectsRes.json().catch(() => []);
+            if (Array.isArray(projList)) {
+              totalProjects = projList.length;
+              pendingProjects = projList.filter(
+                (p) => (String(p.status || "pending").trim().toLowerCase() || "pending") === "pending"
+              ).length;
+              inProgressProjects = projList.filter((p) => {
+                const st = String(p.status || "").trim().toLowerCase();
+                return st === "in-progress" || st === "in progress";
+              }).length;
+              completedProjects = projList.filter(
+                (p) => String(p.status || "").trim().toLowerCase() === "completed"
+              ).length;
+            }
           }
         }
 
+        if (!isMounted) return;
         setWorkflowCounts({
           pendingSubscriptions,
           activeSubscriptions,
@@ -189,7 +212,16 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
       } catch (e) {
         console.error("Dashboard fetch failed", e);
         addToast("Failed to load dashboard stats", "error");
+      } finally {
+        inFlight = false;
       }
+    };
+
+    const scheduleCoalescedFetch = () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        void fetchData();
+      }, 250);
     };
 
     const syncEvents = [
@@ -215,12 +247,12 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
 
     const handleNewUser = (data) => {
       addToast(`New registration: ${data.user?.name || "Client"}`, "success");
-      fetchData();
+      scheduleCoalescedFetch();
     };
 
     if (socket) {
       socket.on("new_user", handleNewUser);
-      syncEvents.forEach((evt) => socket.on(evt, fetchData));
+      syncEvents.forEach((evt) => socket.on(evt, scheduleCoalescedFetch));
     }
 
     fetchData();
@@ -231,17 +263,21 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
           e.key
         )
       ) {
-        fetchData();
+        scheduleCoalescedFetch();
       }
     };
 
     const handleCustomEvent = () => {
-      fetchData();
+      scheduleCoalescedFetch();
     };
 
     const handleVisibilityOrFocus = () => {
       if (typeof document === "undefined" || !document.hidden) {
-        fetchData();
+        const now = Date.now();
+        if (now - lastFocusFetchAt > 8000) {
+          lastFocusFetchAt = now;
+          scheduleCoalescedFetch();
+        }
       }
     };
 
@@ -256,14 +292,16 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
 
     const healthInterval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
-        fetchData();
+        void fetchData();
       }
-    }, 30000);
+    }, 45000);
 
     return () => {
+      isMounted = false;
+      clearTimeout(debounceTimer);
       if (socket) {
         socket.off("new_user", handleNewUser);
-        syncEvents.forEach((evt) => socket.off(evt, fetchData));
+        syncEvents.forEach((evt) => socket.off(evt, scheduleCoalescedFetch));
       }
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("subscriptionUpdated", handleCustomEvent);
@@ -594,7 +632,7 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 deferred-panel">
         {/* Recent Activity */}
         <Card glass={false} className="bg-white dark:bg-akatech-card">
           <div className="flex items-center justify-between mb-6">

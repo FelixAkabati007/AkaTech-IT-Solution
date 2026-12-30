@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
-import { jsPDF } from "jspdf";
 import { useToast } from "@components/ui/ToastProvider";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import {
@@ -314,8 +313,9 @@ export const ClientBilling = ({ user }) => {
   const handleDownloadInvoice = (invoice) => {
     setIsDownloading(true);
     // Use setTimeout to allow the UI to update with the loading state before generating PDF
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
+        const { jsPDF } = await import("jspdf");
         const doc = new jsPDF();
 
         // Add content to PDF

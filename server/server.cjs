@@ -3167,7 +3167,11 @@ app.get(
   authorizeAdmin,
   async (req, res) => {
     try {
-      const logs = await dal.getAllAuditLogs();
+      const requestedLimit = parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(Math.max(requestedLimit, 1), 200)
+        : 200;
+      const logs = await dal.getAllAuditLogs(limit);
       res.json(logs);
     } catch (error) {
       console.error("Get Audit Logs Error:", error);

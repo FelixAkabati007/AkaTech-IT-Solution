@@ -38,6 +38,18 @@ const AdminSubscriptions = lazy(() =>
 );
 const AdminNotifications = lazy(() => import("./AdminNotifications"));
 
+const ADMIN_TAB_PREFETCH = {
+  clients: () => import("./AdminClients"),
+  billing: () => import("./AdminBilling"),
+  support: () => import("./AdminSupport"),
+  settings: () => import("./AdminSettings"),
+  profile: () => import("./AdminProfile"),
+  projects: () => import("./AdminProjects"),
+  messages: () => import("./AdminMessages"),
+  subscriptions: () => import("./AdminSubscriptions"),
+  notifications: () => import("./AdminNotifications"),
+};
+
 export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -47,12 +59,23 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const { socket } = useGlobalSync() || {};
   const { addToast } = useToast();
+  const notifInFlightRef = React.useRef(false);
+  const notifDebounceRef = React.useRef(null);
+
+  const prefetchTab = (tabId) => {
+    const loader = ADMIN_TAB_PREFETCH[tabId];
+    if (typeof loader === "function") {
+      void loader();
+    }
+  };
 
   const isFullAdmin = ["admin", "super_admin"].includes(user?.role);
   const isProjectManager = user?.role === "project_manager";
   const isFinance = user?.role === "finance";
 
   const fetchAdminNotifications = async () => {
+    if (notifInFlightRef.current) return;
+    notifInFlightRef.current = true;
     try {
       const res = await fetch("/api/notifications", {
         credentials: "include",
@@ -63,6 +86,8 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
       setNotifications(Array.isArray(data) ? data : []);
     } catch {
       // Ignore background fetch error
+    } finally {
+      notifInFlightRef.current = false;
     }
   };
 
@@ -101,7 +126,10 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
     };
 
     const handleRefreshNotifs = () => {
-      fetchAdminNotifications();
+      clearTimeout(notifDebounceRef.current);
+      notifDebounceRef.current = setTimeout(() => {
+        fetchAdminNotifications();
+      }, 250);
     };
 
     const refreshEvents = [
@@ -116,6 +144,7 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
     socket.on("notification", handleNotification);
     refreshEvents.forEach((evt) => socket.on(evt, handleRefreshNotifs));
     return () => {
+      clearTimeout(notifDebounceRef.current);
       socket.off("notification", handleNotification);
       refreshEvents.forEach((evt) => socket.off(evt, handleRefreshNotifs));
     };
@@ -259,6 +288,8 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
           {menuItems.map((item, idx) => (
             <button
               key={item.id}
+              onMouseEnter={() => prefetchTab(item.id)}
+              onFocus={() => prefetchTab(item.id)}
               onClick={() => {
                 setActiveTab(item.id);
                 setIsMobileSidebarOpen(false);

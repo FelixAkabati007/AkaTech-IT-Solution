@@ -302,6 +302,16 @@
     content-visibility: auto;
     contain-intrinsic-size: auto none auto 720px;
   }
+  .deferred-panel {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 320px;
+  }
+  @supports not (content-visibility: auto) {
+    .deferred-section,
+    .deferred-panel {
+      contain: layout style paint;
+    }
+  }
   .adinkra-float {
     translate: 0px 0px;
     will-change: translate;

@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { useToast } from "@components/ui/ToastProvider";
-import { jsPDF } from "jspdf";
 import {
   PROJECT_TYPES,
   PRICING_PACKAGES,
@@ -359,8 +358,9 @@ export const AdminBilling = () => {
     setIsModalOpen(true);
   };
 
-  const handleDownloadInvoice = (invoice) => {
+  const handleDownloadInvoice = async (invoice) => {
     try {
+      const { jsPDF } = await import("jspdf");
       const doc = new jsPDF();
       doc.setFontSize(20);
       doc.text("AkaTech IT Solutions", 10, 20);
