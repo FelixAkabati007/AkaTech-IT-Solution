@@ -10,6 +10,7 @@ import { ClientBilling } from "./ClientBilling";
 import { ClientSupport } from "./ClientSupport";
 import { ClientProfile } from "./ClientProfile";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
+import { useToast } from "@components/ui/ToastProvider";
 
 export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
   const [activeTab, setActiveTab] = useState(initialTab || "dashboard");
@@ -24,6 +25,7 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const hasCheckedInitialInvoices = useRef(false);
   const { socket } = useSyncStatus();
+  const { addToast } = useToast();
 
   // Notification & Billing Badge State
   const [notifications, setNotifications] = useState([]);
@@ -36,6 +38,7 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
     try {
       const res = await fetch("/api/notifications", {
         credentials: "include",
+        cache: "no-store",
       });
       if (!res.ok) throw new Error("Failed to fetch");
       const data = await res.json();
@@ -101,7 +104,17 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
 
       if (isForAll || isForUser) {
         setNotifications((prev) => {
-          if (prev.some((n) => n.id === newNotification.id)) return prev;
+          if (newNotification.id && prev.some((n) => n.id === newNotification.id)) {
+            return prev;
+          }
+          if (newNotification.title) {
+            addToast(
+              newNotification.message
+                ? `${newNotification.title}: ${newNotification.message}`
+                : newNotification.title,
+              newNotification.type === "error" ? "error" : "info"
+            );
+          }
           return [newNotification, ...prev];
         });
       }

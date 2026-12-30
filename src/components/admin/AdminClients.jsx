@@ -79,6 +79,7 @@ export const AdminClients = () => {
 
       const res = await fetch("/api/admin/clients", {
         credentials: "include",
+        cache: "no-store",
       });
 
       if (res.ok) {
@@ -105,6 +106,10 @@ export const AdminClients = () => {
     if (!socket) return;
 
     const handleUserRegistered = (registeredUser) => {
+      if (!registeredUser?.id && !registeredUser?.email) {
+        fetchUsers();
+        return;
+      }
       setUsers((prevUsers) => {
         if (
           prevUsers.some(

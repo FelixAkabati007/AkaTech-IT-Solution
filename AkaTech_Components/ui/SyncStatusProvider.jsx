@@ -172,10 +172,109 @@ export const SyncStatusProvider = ({ children }) => {
     let activeSseStarting = false;
 
     let lastKnownVersion = "";
+    let lastKnownParts = {};
+    let lastKnownNotifId = null;
     let cycleReconnectTimer = null;
+    let fastPollTimer = null;
+    let sseHandshakeTimer = null;
+    let sseStreamVerified = false;
+
+    const emitStateDiff = (nextState) => {
+      if (!nextState) return;
+      if (nextState.version && nextState.version !== lastKnownVersion) {
+        const nextParts = nextState.parts || {};
+        if (lastKnownVersion) {
+          if (nextParts.projects !== lastKnownParts.projects) {
+            sseBus?.emit("update_projects", { source: "neon" });
+          }
+          if (nextParts.invoices !== lastKnownParts.invoices) {
+            sseBus?.emit("invoice_updated", { source: "neon" });
+          }
+          if (nextParts.subscriptions !== lastKnownParts.subscriptions) {
+            sseBus?.emit("subscription_updated", { source: "neon" });
+          }
+          if (nextParts.tickets !== lastKnownParts.tickets) {
+            sseBus?.emit("update_tickets", { source: "neon" });
+          }
+          if (nextParts.users !== lastKnownParts.users) {
+            sseBus?.emit("user_registered", { source: "neon" });
+          }
+          if (nextParts.messages !== lastKnownParts.messages) {
+            sseBus?.emit("new_message", { source: "neon" });
+          }
+          if (nextParts.options !== lastKnownParts.options) {
+            sseBus?.emit("project_options_updated", { source: "neon" });
+          }
+          sseBus?.emit("dashboard_update", {
+            version: nextState.version,
+            source: "neon",
+            timestamp: Date.now(),
+          });
+          window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+          setStatus("syncing");
+          setLastSync(new Date());
+          setTimeout(() => {
+            if (isMountedRef.current) {
+              setStatus((prev) => (prev === "syncing" ? "synced" : prev));
+            }
+          }, 600);
+        }
+        lastKnownVersion = nextState.version;
+        lastKnownParts = nextParts;
+      }
+
+      const notif = nextState.latestNotification;
+      if (notif?.id && notif.id !== lastKnownNotifId) {
+        const shouldEmit = lastKnownNotifId !== null;
+        lastKnownNotifId = notif.id;
+        if (shouldEmit) {
+          sseBus?.emit("notification", notif);
+          window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+        }
+      }
+    };
+
+    const startFastSyncPoll = () => {
+      clearTimeout(fastPollTimer);
+      if (!isMountedRef.current) return;
+      if (!sseBus) {
+        sseBus = createSseEventBus();
+        setSocket(sseBus);
+      }
+      const tick = async () => {
+        if (!isMountedRef.current || sseStreamVerified) return;
+        if (typeof document === "undefined" || !document.hidden) {
+          try {
+            const res = await fetch("/api/sync/version", {
+              credentials: "include",
+              cache: "no-store",
+            });
+            if (res.status === 401 || res.status === 403) {
+              closeSse(false);
+              if (IS_SERVERLESS_HOST) setSocket(null);
+              return;
+            }
+            if (res.ok) {
+              const data = await res.json().catch(() => null);
+              emitStateDiff(data);
+              setStatus((prev) => (prev === "error" ? prev : "synced"));
+            }
+          } catch {
+            // Retry on next tick
+          }
+        }
+        if (isMountedRef.current && !sseStreamVerified) {
+          fastPollTimer = setTimeout(tick, 1500);
+        }
+      };
+      fastPollTimer = setTimeout(tick, 1500);
+    };
 
     const closeSse = (keepBus = false) => {
       clearTimeout(cycleReconnectTimer);
+      clearTimeout(fastPollTimer);
+      clearTimeout(sseHandshakeTimer);
+      sseStreamVerified = false;
       if (eventSource) {
         eventSource.close();
         eventSource = null;
@@ -201,12 +300,28 @@ export const SyncStatusProvider = ({ children }) => {
         ? `/api/sync/events?since=${encodeURIComponent(lastKnownVersion)}`
         : "/api/sync/events";
 
+      sseStreamVerified = false;
       eventSource = new EventSource(streamUrl, {
         withCredentials: true,
       });
 
+      // If SSE host buffers chunked responses (e.g. @vercel/node), switch to 1.5s diff sync automatically
+      clearTimeout(sseHandshakeTimer);
+      sseHandshakeTimer = setTimeout(() => {
+        if (isMountedRef.current && !sseStreamVerified) {
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+          startFastSyncPoll();
+        }
+      }, 2000);
+
       eventSource.addEventListener("connected", (evt) => {
         if (!isMountedRef.current) return;
+        sseStreamVerified = true;
+        clearTimeout(sseHandshakeTimer);
+        clearTimeout(fastPollTimer);
         try {
           const data = evt?.data ? JSON.parse(evt.data) : {};
           if (data?.version) lastKnownVersion = data.version;
@@ -234,6 +349,9 @@ export const SyncStatusProvider = ({ children }) => {
       SSE_EVENTS.forEach((evtName) => {
         eventSource.addEventListener(evtName, (evt) => {
           if (!isMountedRef.current) return;
+          sseStreamVerified = true;
+          clearTimeout(sseHandshakeTimer);
+          clearTimeout(fastPollTimer);
           let parsed = {};
           try {
             parsed = evt?.data ? JSON.parse(evt.data) : {};
@@ -241,6 +359,9 @@ export const SyncStatusProvider = ({ children }) => {
             parsed = {};
           }
           if (parsed?.version) lastKnownVersion = parsed.version;
+          if (evtName === "notification" && parsed?.id) {
+            lastKnownNotifId = parsed.id;
+          }
           setStatus("syncing");
           setLastSync(new Date());
           sseBus?.emit(evtName, parsed);
@@ -254,7 +375,13 @@ export const SyncStatusProvider = ({ children }) => {
       });
 
       eventSource.onerror = () => {
-        // Native EventSource handles transient reconnects
+        if (isMountedRef.current && !sseStreamVerified) {
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+          startFastSyncPoll();
+        }
       };
     };
 
@@ -283,9 +410,11 @@ export const SyncStatusProvider = ({ children }) => {
         const versionJson = await res.json().catch(() => null);
         if (versionJson?.version) {
           lastKnownVersion = versionJson.version;
+          lastKnownParts = versionJson.parts || {};
+          lastKnownNotifId = versionJson.latestNotification?.id || null;
         }
 
-        if (eventSource) return;
+        if (eventSource || fastPollTimer) return;
         openEventSource();
       } finally {
         activeSseStarting = false;

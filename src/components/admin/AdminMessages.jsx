@@ -124,6 +124,10 @@ export const AdminMessages = () => {
     if (!socket) return;
 
     const handleNewMessage = (msg) => {
+      if (!msg?.id) {
+        fetchMessages();
+        return;
+      }
       setMessages((prev) => {
         if (prev.some((m) => m.id === msg.id)) return prev;
         return [msg, ...prev];
@@ -131,6 +135,10 @@ export const AdminMessages = () => {
     };
 
     const handleUpdateMessages = (updatedMsg) => {
+      if (!updatedMsg?.id) {
+        fetchMessages();
+        return;
+      }
       setMessages((prev) =>
         prev.map((msg) => (msg.id === updatedMsg.id ? updatedMsg : msg))
       );
@@ -176,6 +184,7 @@ export const AdminMessages = () => {
     try {
       const res = await fetch(`${API_URL}/messages`, {
         credentials: "include",
+        cache: "no-store",
       });
 
       if (!res.ok) {
@@ -204,6 +213,7 @@ export const AdminMessages = () => {
     try {
       const res = await fetch(`${API_URL}/clients`, {
         credentials: "include",
+        cache: "no-store",
       });
 
       if (!res.ok) {

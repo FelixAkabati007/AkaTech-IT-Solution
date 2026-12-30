@@ -1543,6 +1543,7 @@ describe("Cross-Role RBAC & Workflow API", () => {
       const adminVersion = await api("/api/sync/version", { role: "admin" });
       expect(adminVersion.status).toBe(200);
       expect(typeof adminVersion.data?.version).toBe("string");
+      expect(adminVersion.data?.parts).toBeTruthy();
 
       const streamRes = await api("/api/sync/events?once=1", { role: "client" });
       expect(streamRes.status).toBe(200);
@@ -1556,6 +1557,41 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(catchupRes.status).toBe(200);
       expect(catchupRes.data).toContain("event: dashboard_update");
       expect(catchupRes.data).toContain("reconnect-catchup");
+    });
+
+    it("creates real-time notifications on contact messages, client ticket replies, and admin ticket replies", async () => {
+      const beforeCount = store.notifications.length;
+
+      const msgRes = await api("/api/client-messages", {
+        method: "POST",
+        body: {
+          name: "Visitor One",
+          email: "visitor@example.com",
+          subject: "Instant Quote",
+          message: "Need help with web app",
+        },
+      });
+      expect(msgRes.status).toBe(201);
+
+      const ticketId = store.tickets[0]?.id;
+      const clientReply = await api(`/api/client/tickets/${ticketId}`, {
+        method: "PATCH",
+        role: "client",
+        body: { response: "Following up right away" },
+      });
+      expect(clientReply.status).toBe(200);
+
+      const adminReply = await api(`/api/tickets/${ticketId}`, {
+        method: "PATCH",
+        role: "admin",
+        body: { response: "We received your update and started working on it" },
+      });
+      expect(adminReply.status).toBe(200);
+
+      const added = store.notifications.slice(beforeCount);
+      expect(added.some((n) => n.target === "admin" && /New Contact Message/i.test(n.title))).toBe(true);
+      expect(added.some((n) => n.target === "admin" && /Client Replied to Ticket/i.test(n.title))).toBe(true);
+      expect(added.some((n) => n.userId === "user-client-1" && /New Support Reply/i.test(n.title))).toBe(true);
     });
   });
 });

@@ -327,6 +327,7 @@ app.get("/api/sync/version", authenticateToken, async (req, res) => {
         : null;
     res.json({
       version: state?.version || "0",
+      parts: state?.parts || {},
       latestNotification: state?.latestNotification || null,
       timestamp: Date.now(),
     });
@@ -1891,8 +1892,28 @@ app.post("/api/client-messages", async (req, res) => {
     subject: newMessage.subject,
   });
 
-  // Notify Admin via Socket
+  // Notify Admin via Socket & Persistent Alert
   io.emit("new_message", { ...newMessage, content: sanitizedMessage }); // Send decrypted content to admin
+  io.emit("dashboard_update", { resource: "messages" });
+
+  if (typeof dal.createNotification === "function") {
+    const msgNotif = await dal
+      .createNotification({
+        userId: null,
+        target: "admin",
+        title: "New Contact Message",
+        message: `${xss(name)} (${xss(email)}) sent: ${xss(subject)}`,
+        readBy: [],
+      })
+      .catch(() => null);
+    if (msgNotif && typeof io !== "undefined") {
+      io.emit("notification", {
+        ...msgNotif,
+        type: "info",
+        recipientId: "admin",
+      });
+    }
+  }
 
   res.status(201).json({ message: "Message sent successfully." });
 });
@@ -2945,6 +2966,27 @@ app.patch("/api/client/tickets/:id", authenticateToken, async (req, res) => {
   }));
 
   io.emit("update_tickets", updatedTicket);
+  io.emit("dashboard_update", { resource: "tickets" });
+
+  if (typeof dal.createNotification === "function") {
+    const adminReplyNotif = await dal
+      .createNotification({
+        userId: null,
+        target: "admin",
+        title: "Client Replied to Ticket",
+        message: `${req.user.name || req.user.email} replied on "${ticket.subject}": ${xss(response).slice(0, 140)}`,
+        readBy: [],
+      })
+      .catch(() => null);
+    if (adminReplyNotif && typeof io !== "undefined") {
+      io.emit("notification", {
+        ...adminReplyNotif,
+        type: "info",
+        recipientId: "admin",
+      });
+    }
+  }
+
   res.json(updatedTicket);
 });
 
@@ -3020,6 +3062,32 @@ app.post(
         subject: cleanSubject,
         messageId: savedMessage?.id || null,
       });
+
+      if (savedMessage && typeof io !== "undefined") {
+        io.emit("new_message", { ...savedMessage, content: cleanBody });
+        io.emit("dashboard_update", { resource: "messages" });
+      }
+
+      if (
+        typeof dal.getUserByEmail === "function" &&
+        typeof dal.createNotification === "function"
+      ) {
+        const recipientUser = await dal.getUserByEmail(cleanTo).catch(() => null);
+        if (recipientUser?.id) {
+          const clientMsgNotif = await dal
+            .createNotification({
+              userId: recipientUser.id,
+              target: "user",
+              title: `New Message: ${cleanSubject}`,
+              message: cleanBody.slice(0, 180),
+              readBy: [],
+            })
+            .catch(() => null);
+          if (clientMsgNotif && typeof io !== "undefined") {
+            io.emit("notification", { ...clientMsgNotif, type: "info" });
+          }
+        }
+      }
 
       res.json({
         message: "Email queued and saved to message history",
@@ -3791,6 +3859,53 @@ app.patch("/api/:resource/:id", authenticateToken, async (req, res) => {
           ...r,
           message: decrypt(r.message),
         }));
+
+        if (typeof dal.createNotification === "function") {
+          if (isManager && (response || status)) {
+            let targetUserId = ticket.userId;
+            if (!targetUserId && ticket.userEmail && typeof dal.getUserByEmail === "function") {
+              const matched = await dal.getUserByEmail(ticket.userEmail).catch(() => null);
+              if (matched?.id) targetUserId = matched.id;
+            }
+            if (targetUserId) {
+              const notifTitle = response
+                ? `New Support Reply: ${ticket.subject}`
+                : `Ticket Status Updated: ${updatedItem.status}`;
+              const notifMessage = response
+                ? `${req.user.name || "Support"} replied: ${xss(response).slice(0, 140)}`
+                : `Your support ticket "${ticket.subject}" is now ${updatedItem.status}.`;
+              const clientNotif = await dal
+                .createNotification({
+                  userId: targetUserId,
+                  target: "user",
+                  title: notifTitle,
+                  message: notifMessage,
+                  readBy: [],
+                })
+                .catch(() => null);
+              if (clientNotif && typeof io !== "undefined") {
+                io.emit("notification", { ...clientNotif, type: "info" });
+              }
+            }
+          } else if (!isManager && response) {
+            const adminNotif = await dal
+              .createNotification({
+                userId: null,
+                target: "admin",
+                title: "Client Replied to Ticket",
+                message: `${req.user.name || req.user.email} replied on "${ticket.subject}": ${xss(response).slice(0, 140)}`,
+                readBy: [],
+              })
+              .catch(() => null);
+            if (adminNotif && typeof io !== "undefined") {
+              io.emit("notification", {
+                ...adminNotif,
+                type: "info",
+                recipientId: "admin",
+              });
+            }
+          }
+        }
       }
     } else if (resource === "messages") {
       if (!isStaffRole(req.user.role)) {
