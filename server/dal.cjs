@@ -117,6 +117,85 @@ const getDashboardStats = async () => {
     throw error;
   }
 };
+
+const getSyncState = async ({ userId, email, role } = {}) => {
+  if (!db) return null;
+  try {
+    const isStaff = isStaffRole(role);
+    const normEmail = normalizeEmail(email);
+
+    const projectFilter = isStaff
+      ? undefined
+      : userId && normEmail
+        ? or(eq(projects.userId, userId), sql`LOWER(TRIM(${projects.email})) = ${normEmail}`)
+        : userId
+          ? eq(projects.userId, userId)
+          : undefined;
+
+    const ticketFilter = isStaff
+      ? undefined
+      : userId && normEmail
+        ? or(eq(tickets.userId, userId), sql`LOWER(TRIM(${tickets.userEmail})) = ${normEmail}`)
+        : userId
+          ? eq(tickets.userId, userId)
+          : undefined;
+
+    const invoiceFilter = isStaff ? undefined : userId ? eq(invoices.userId, userId) : undefined;
+    const subFilter = isStaff ? undefined : userId ? eq(subscriptions.userId, userId) : undefined;
+
+    const notifConds = [eq(notifications.target, "all")];
+    if (userId) notifConds.push(eq(notifications.userId, userId));
+    if (isStaff) notifConds.push(eq(notifications.target, "admin"));
+
+    const toMaxMs = (rows) =>
+      rows.reduce((max, r) => {
+        const t = r.updatedAt || r.createdAt;
+        const ms = t ? new Date(t).getTime() : 0;
+        return ms > max ? ms : max;
+      }, 0);
+
+    const [projRows, invRows, subRows, tickRows, notifRows] = await Promise.all([
+      projectFilter
+        ? db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects).where(projectFilter)
+        : db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects),
+      invoiceFilter
+        ? db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices).where(invoiceFilter)
+        : db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices),
+      subFilter
+        ? db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions).where(subFilter)
+        : db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions),
+      ticketFilter
+        ? db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets).where(ticketFilter)
+        : db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets),
+      db
+        .select()
+        .from(notifications)
+        .where(or(...notifConds))
+        .orderBy(desc(notifications.createdAt))
+        .limit(1),
+    ]);
+
+    const latestNotification = notifRows[0] || null;
+    const notifSig = latestNotification
+      ? `${latestNotification.id}:${new Date(latestNotification.createdAt || 0).getTime()}`
+      : "none";
+
+    const sigPart = (rows) => {
+      const statuses = rows.map((r) => String(r.status || "")).sort().join(",");
+      return `${rows.length}:${toMaxMs(rows)}:${statuses}`;
+    };
+
+    const version = `p(${sigPart(projRows)})|i(${sigPart(invRows)})|s(${sigPart(subRows)})|t(${sigPart(tickRows)})|n(${notifSig})`;
+
+    return {
+      version,
+      latestNotification,
+    };
+  } catch (error) {
+    console.error("Error in getSyncState:", error);
+    return null;
+  }
+};
 const normalizeEmail = (email) =>
   typeof email === "string" ? email.trim().toLowerCase() : "";
 
@@ -623,6 +702,7 @@ module.exports = {
   getSystemSetting,
   setSystemSetting,
   getDashboardStats,
+  getSyncState,
 
   // System Health
   getSystemHealth: async () => {

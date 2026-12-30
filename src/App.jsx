@@ -363,6 +363,15 @@ export default function App() {
     setMeta('link[rel="canonical"]', "href", canonicalUrl);
   }, [view]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(
+      new CustomEvent("authChanged", {
+        detail: { authenticated: Boolean(user?.id) },
+      })
+    );
+  }, [user?.id]);
+
   const routeAfterAuth = (loggedInUser) => {
     const pending = selectedPlan || readPendingPlan();
     if (pending && !STAFF_ROLES.has(loggedInUser?.role)) {

@@ -459,6 +459,11 @@ beforeAll(async () => {
       outstandingRevenue: 1500,
       pendingTickets: 1,
     })),
+    getSyncState: vi.fn(async () => ({
+      version: `p(${store.projects.length})|i(${store.invoices.length})|s(${store.subscriptions.length})|t(${store.tickets.length})`,
+      latestNotification:
+        store.notifications[store.notifications.length - 1] || null,
+    })),
     getSystemHealth: vi.fn(async () => ({
       status: "healthy",
       latency: 4,
@@ -1526,6 +1531,24 @@ describe("Cross-Role RBAC & Workflow API", () => {
             /Needs full scope details before kickoff/i.test(n.message)
         )
       ).toBe(true);
+    });
+
+    it("enforces authentication and streams SSE sync events on /api/sync/version and /api/sync/events", async () => {
+      const unauthVersion = await api("/api/sync/version");
+      expect(unauthVersion.status).toBe(401);
+
+      const unauthStream = await api("/api/sync/events?once=1");
+      expect(unauthStream.status).toBe(401);
+
+      const adminVersion = await api("/api/sync/version", { role: "admin" });
+      expect(adminVersion.status).toBe(200);
+      expect(typeof adminVersion.data?.version).toBe("string");
+
+      const streamRes = await api("/api/sync/events?once=1", { role: "client" });
+      expect(streamRes.status).toBe(200);
+      expect(streamRes.headers.get("content-type")).toContain("text/event-stream");
+      expect(streamRes.data).toContain("event: connected");
+      expect(streamRes.data).toContain("version");
     });
   });
 });

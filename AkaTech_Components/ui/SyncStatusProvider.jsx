@@ -35,6 +35,61 @@ const IS_SERVERLESS_HOST =
 const HEALTHY_POLL_MS = 30000;
 const RETRY_POLL_MS = 10000;
 
+const SSE_EVENTS = [
+  "dashboard_update",
+  "notification",
+  "new_user",
+  "user_registered",
+  "new_project",
+  "update_projects",
+  "delete_projects",
+  "invoice_generated",
+  "invoice_created",
+  "invoice_updated",
+  "invoice_paid",
+  "invoice_deleted",
+  "invoice_verified",
+  "new_invoice_request",
+  "subscription_created",
+  "subscription_updated",
+  "delete_subscriptions",
+  "new_ticket",
+  "update_tickets",
+  "delete_tickets",
+  "new_message",
+  "project_options_updated",
+];
+
+const createSseEventBus = () => {
+  const listeners = new Map();
+  return {
+    on(event, fn) {
+      if (!event || typeof fn !== "function") return;
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+    },
+    off(event, fn) {
+      if (!listeners.has(event)) return;
+      if (fn) listeners.get(event).delete(fn);
+      else listeners.delete(event);
+    },
+    emit(event, data) {
+      const fns = listeners.get(event);
+      if (!fns) return;
+      fns.forEach((fn) => {
+        try {
+          fn(data);
+        } catch {
+          // Ignore listener callback errors
+        }
+      });
+    },
+    disconnect() {
+      listeners.clear();
+    },
+  };
+};
+
 export const SyncStatusProvider = ({ children }) => {
   const [status, setStatus] = useState("connecting"); // connecting, synced, syncing, error, offline
   const [dbConnected, setDbConnected] = useState(true);
@@ -112,6 +167,99 @@ export const SyncStatusProvider = ({ children }) => {
     isMountedRef.current = true;
     let pollTimer = null;
     let bootTimer = null;
+    let eventSource = null;
+    let sseBus = null;
+    let activeSseStarting = false;
+
+    const closeSse = () => {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      if (sseBus) {
+        sseBus.disconnect();
+        sseBus = null;
+      }
+    };
+
+    const startSseIfAuthenticated = async () => {
+      if (
+        !isMountedRef.current ||
+        typeof EventSource === "undefined" ||
+        activeSseStarting
+      ) {
+        return;
+      }
+      activeSseStarting = true;
+      try {
+        const res = await fetch("/api/sync/version", {
+          credentials: "include",
+          cache: "no-store",
+        }).catch(() => null);
+
+        if (!isMountedRef.current) return;
+        if (!res || !res.ok) {
+          closeSse();
+          if (IS_SERVERLESS_HOST) setSocket(null);
+          return;
+        }
+
+        if (eventSource) return;
+
+        sseBus = createSseEventBus();
+        setSocket(sseBus);
+
+        eventSource = new EventSource("/api/sync/events", {
+          withCredentials: true,
+        });
+
+        eventSource.addEventListener("connected", () => {
+          if (!isMountedRef.current) return;
+          setStatus((prev) => (prev === "error" ? prev : "synced"));
+          setLastSync(new Date());
+        });
+
+        SSE_EVENTS.forEach((evtName) => {
+          eventSource.addEventListener(evtName, (evt) => {
+            if (!isMountedRef.current) return;
+            let parsed = {};
+            try {
+              parsed = evt?.data ? JSON.parse(evt.data) : {};
+            } catch {
+              parsed = {};
+            }
+            setStatus("syncing");
+            setLastSync(new Date());
+            sseBus?.emit(evtName, parsed);
+            window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+            setTimeout(() => {
+              if (isMountedRef.current) {
+                setStatus((prev) => (prev === "syncing" ? "synced" : prev));
+              }
+            }, 800);
+          });
+        });
+
+        eventSource.onerror = () => {
+          // Allow EventSource native retry unless session ended
+        };
+      } finally {
+        activeSseStarting = false;
+      }
+    };
+
+    const handleAuthChanged = (e) => {
+      if (e?.detail?.authenticated === false) {
+        closeSse();
+        if (IS_SERVERLESS_HOST) setSocket(null);
+        return;
+      }
+      if (IS_SERVERLESS_HOST || !newSocketRef) {
+        void startSseIfAuthenticated();
+      }
+    };
+
+    let newSocketRef = null;
 
     const scheduleNextPoll = (healthy) => {
       if (!isMountedRef.current) return;
@@ -142,18 +290,25 @@ export const SyncStatusProvider = ({ children }) => {
     const handleOnline = async () => {
       const healthy = await checkDbHealth();
       scheduleNextPoll(healthy);
+      if (IS_SERVERLESS_HOST || !newSocketRef) {
+        void startSseIfAuthenticated();
+      }
     };
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
+    window.addEventListener("authChanged", handleAuthChanged);
 
     if (IS_SERVERLESS_HOST) {
+      void startSseIfAuthenticated();
       return () => {
         isMountedRef.current = false;
         clearTimeout(bootTimer);
         clearTimeout(pollTimer);
         window.removeEventListener("offline", handleOffline);
         window.removeEventListener("online", handleOnline);
+        window.removeEventListener("authChanged", handleAuthChanged);
+        closeSse();
       };
     }
 
@@ -167,10 +322,12 @@ export const SyncStatusProvider = ({ children }) => {
       reconnectionDelayMax: 5000,
       randomizationFactor: 0.5,
     });
+    newSocketRef = newSocket;
 
     setSocket(newSocket);
 
     newSocket.on("connect", () => {
+      closeSse();
       setStatus("synced");
       setLastSync(new Date());
       void checkDbHealth();
@@ -189,7 +346,9 @@ export const SyncStatusProvider = ({ children }) => {
 
     newSocket.io.on("reconnect_failed", () => {
       newSocket.close();
+      newSocketRef = null;
       setSocket(null);
+      void startSseIfAuthenticated();
     });
 
     newSocket.on("heartbeat", (data) => {
@@ -206,8 +365,11 @@ export const SyncStatusProvider = ({ children }) => {
       "invoice_generated",
       "invoice_created",
       "invoice_updated",
+      "invoice_deleted",
       "new_message",
       "new_project",
+      "update_projects",
+      "delete_projects",
       "user_registered",
     ];
 
@@ -227,6 +389,8 @@ export const SyncStatusProvider = ({ children }) => {
       clearTimeout(pollTimer);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+      window.removeEventListener("authChanged", handleAuthChanged);
+      closeSse();
       newSocket.disconnect();
     };
   }, [checkDbHealth]);

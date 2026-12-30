@@ -10,6 +10,7 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const http = require("http");
 const { Server } = require("socket.io");
+const { EventEmitter } = require("events");
 const fs = require("fs");
 const xss = require("xss");
 const crypto = require("crypto");
@@ -38,6 +39,8 @@ const {
 
 const app = express();
 const server = http.createServer(app);
+const syncBus = new EventEmitter();
+syncBus.setMaxListeners(100);
 
 const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:5173";
 const ALLOWED_ORIGINS = Array.from(
@@ -83,6 +86,14 @@ const io = new Server(server, {
     credentials: true,
   },
 });
+
+const originalIoEmit = io.emit.bind(io);
+io.emit = (event, data) => {
+  if (event !== "heartbeat") {
+    syncBus.emit("event", { event, data });
+  }
+  return originalIoEmit(event, data);
+};
 
 // Heartbeat Mechanism (only active when running server directly)
 if (require.main === module) {
@@ -149,7 +160,19 @@ app.use(
   }),
 );
 app.use(cookieParser());
-app.use(compression());
+app.use(
+  compression({
+    filter: (req, res) => {
+      if (
+        req.path === "/api/sync/events" ||
+        req.headers.accept === "text/event-stream"
+      ) {
+        return false;
+      }
+      return compression.filter(req, res);
+    },
+  }),
+);
 
 // Request Logger
 app.use((req, res, next) => {
@@ -267,6 +290,165 @@ const authenticateToken = async (req, res, next) => {
     return res.status(500).json({ error: "Internal Server Error" });
   }
 };
+
+const canUserReceiveSyncEvent = (user, event, data) => {
+  if (!user) return false;
+  if (isStaffRole(user.role)) return true;
+  if (event === "notification" && data) {
+    const isAll = data.target === "all" || data.recipientId === "all";
+    const isUser =
+      (data.userId && data.userId === user.id) ||
+      (data.recipientId && data.recipientId === user.id);
+    return isAll || isUser;
+  }
+  if (
+    event === "new_user" ||
+    event === "user_registered" ||
+    event === "new_message"
+  ) {
+    return false;
+  }
+  if (data && data.userId && data.userId !== user.id) {
+    return false;
+  }
+  return true;
+};
+
+app.get("/api/sync/version", authenticateToken, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const state =
+      typeof dal.getSyncState === "function"
+        ? await dal.getSyncState({
+            userId: req.user.id,
+            email: req.user.email,
+            role: req.user.role,
+          })
+        : null;
+    res.json({
+      version: state?.version || "0",
+      latestNotification: state?.latestNotification || null,
+      timestamp: Date.now(),
+    });
+  } catch (error) {
+    console.error("Sync Version Error:", error);
+    res.status(500).json({ error: "Failed to read sync state" });
+  }
+});
+
+app.get("/api/sync/events", authenticateToken, async (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") {
+    res.flushHeaders();
+  }
+
+  let closed = false;
+  const writeSse = (event, payload) => {
+    if (closed || res.writableEnded) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(payload ?? {})}\n\n`);
+    if (typeof res.flush === "function") res.flush();
+  };
+
+  res.write("retry: 1500\n\n");
+
+  const initialState =
+    typeof dal.getSyncState === "function"
+      ? await dal
+          .getSyncState({
+            userId: req.user.id,
+            email: req.user.email,
+            role: req.user.role,
+          })
+          .catch(() => null)
+      : null;
+
+  let lastVersion = initialState?.version || "";
+  let lastNotifId = initialState?.latestNotification?.id || null;
+
+  writeSse("connected", {
+    version: lastVersion || "0",
+    timestamp: Date.now(),
+  });
+
+  if (req.query.once === "1") {
+    closed = true;
+    return res.end();
+  }
+
+  const onSyncBusEvent = ({ event, data }) => {
+    if (!canUserReceiveSyncEvent(req.user, event, data)) return;
+    if (event === "notification" && data?.id) {
+      lastNotifId = data.id;
+    }
+    writeSse(event, data || {});
+  };
+
+  syncBus.on("event", onSyncBusEvent);
+
+  const dbPollMs = Number(process.env.SSE_DB_POLL_MS) || 3000;
+  const dbPollTimer = setInterval(async () => {
+    if (closed || typeof dal.getSyncState !== "function") return;
+    try {
+      const nextState = await dal.getSyncState({
+        userId: req.user.id,
+        email: req.user.email,
+        role: req.user.role,
+      });
+      if (!nextState) return;
+      if (nextState.version && nextState.version !== lastVersion) {
+        lastVersion = nextState.version;
+        writeSse("dashboard_update", {
+          version: lastVersion,
+          source: "neon",
+          timestamp: Date.now(),
+        });
+      }
+      if (
+        nextState.latestNotification &&
+        nextState.latestNotification.id !== lastNotifId
+      ) {
+        lastNotifId = nextState.latestNotification.id;
+        writeSse("notification", nextState.latestNotification);
+      }
+    } catch {
+      // Ignore transient poll errors; stream stays alive
+    }
+  }, dbPollMs);
+  if (typeof dbPollTimer.unref === "function") dbPollTimer.unref();
+
+  const keepaliveTimer = setInterval(() => {
+    if (!closed && !res.writableEnded) {
+      res.write(": keepalive\n\n");
+    }
+  }, 10000);
+  if (typeof keepaliveTimer.unref === "function") keepaliveTimer.unref();
+
+  // Gracefully cycle SSE connections before Vercel serverless maxDuration
+  const maxStreamMs = process.env.VERCEL ? 25000 : 0;
+  const cycleTimer =
+    maxStreamMs > 0
+      ? setTimeout(() => {
+          cleanup();
+          if (!res.writableEnded) res.end();
+        }, maxStreamMs)
+      : null;
+  if (cycleTimer && typeof cycleTimer.unref === "function") cycleTimer.unref();
+
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    syncBus.off("event", onSyncBusEvent);
+    clearInterval(dbPollTimer);
+    clearInterval(keepaliveTimer);
+    if (cycleTimer) clearTimeout(cycleTimer);
+  }
+
+  req.on("close", cleanup);
+  res.on("close", cleanup);
+});
 
 const authorizeCheck = (predicate) => (req, res, next) => {
   if (req.user && predicate(req.user.role)) {
