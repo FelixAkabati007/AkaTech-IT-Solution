@@ -124,39 +124,77 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
     null;
 
   const statCards = [
-    {
-      label: "Active Projects",
-      val: stats.activeProjects,
-      icon: Icons.Code,
-      id: "projects",
-    },
-    {
-      label: "Invoices Due",
-      val: `GH₵ ${stats.invoicesDue.toFixed(2)}`,
-      icon: Icons.CreditCard,
-      id: "billing",
-    },
-    {
-      label: "Support Tickets",
-      val: stats.tickets,
-      icon: Icons.LifeBuoy,
-      id: "support",
-    },
-    {
-      label: "Subscription Plan",
-      val: activeSub ? activeSub.plan : "No Plan",
-      subtext: activeSub ? activeSub.status : "Request via Billing",
-      icon: Icons.Activity,
-      textClass:
-        activeSub && (activeSub.status || "").toLowerCase() === "active"
-          ? "text-green-500"
-          : "",
-      id: "billing",
-    },
-  ];
+      {
+        label: "Active Projects",
+        val: stats.activeProjects,
+        subtext: "Ongoing or pending builds",
+        icon: Icons.Code,
+        id: "projects",
+      },
+      {
+        label: "Invoices Due",
+        val: `GH₵ ${stats.invoicesDue.toFixed(2)}`,
+        subtext: stats.invoicesDue > 0 ? "Ready for MoMo or Card pay" : "All invoices settled",
+        icon: Icons.CreditCard,
+        id: "billing",
+      },
+      {
+        label: "Support Tickets",
+        val: stats.tickets,
+        subtext: "Open questions with our team",
+        icon: Icons.LifeBuoy,
+        id: "support",
+      },
+      {
+        label: "Subscription Plan",
+        val: activeSub ? activeSub.plan : "No Plan",
+        subtext: activeSub ? `Status: ${activeSub.status}` : "Select a package in Billing",
+        icon: Icons.Activity,
+        textClass:
+          activeSub && (activeSub.status || "").toLowerCase() === "active"
+            ? "text-green-500"
+            : "",
+        id: "billing",
+      },
+    ];
+
+  const firstName = (user?.name || "Client").split(" ")[0];
 
   return (
     <div className="space-y-8">
+      {/* Friendly Welcome Strip */}
+      <div className="bg-gradient-to-r from-white via-white to-amber-50/60 dark:from-akatech-card dark:via-akatech-card dark:to-akatech-gold/10 border border-gray-200/80 dark:border-white/10 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-akatech-gold block mb-1">
+            Client Workspace
+          </span>
+          <h2 className="text-2xl md:text-3xl font-serif font-bold text-gray-900 dark:text-white">
+            Akwaaba, {firstName}
+          </h2>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+            Here is a quick overview of your software builds, package status, and invoices.
+          </p>
+        </div>
+        {setActiveTab && (
+          <div className="flex flex-wrap gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab("projects")}
+              className="px-4 py-2.5 rounded-xl bg-akatech-gold text-black text-xs font-bold uppercase tracking-wider hover:bg-akatech-goldDark hover:text-white transition-colors"
+            >
+              + Request New Project
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("support")}
+              className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-white/15 text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-200 hover:border-akatech-gold hover:text-akatech-gold transition-colors"
+            >
+              Ask Support
+            </button>
+          </div>
+        )}
+      </div>
+
       {stats.invoicesDue > 0 && (
         <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -166,7 +204,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
                 Outstanding Invoice Balance: GH₵ {stats.invoicesDue.toFixed(2)}
               </p>
               <p className="text-xs text-gray-600 dark:text-gray-300">
-                Complete payment in Billing to activate or continue your service plan.
+                Complete payment via Mobile Money or Card in Billing to activate your service plan.
               </p>
             </div>
           </div>
@@ -175,7 +213,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
             onClick={() => setActiveTab("billing")}
             className="px-4 py-2 bg-akatech-gold text-black font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-akatech-goldDark hover:text-white transition-colors shrink-0"
           >
-            Review & Pay
+            Review &amp; Pay
           </button>
         </div>
       )}
@@ -202,7 +240,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
               }}
               role={isClickable ? "button" : "presentation"}
               tabIndex={isClickable ? 0 : undefined}
-              className={`bg-white dark:bg-akatech-card p-6 border-l-4 border-akatech-gold shadow-md dark:shadow-none transition-all duration-300 transform hover:-translate-y-1 h-full ${
+              className={`bg-white dark:bg-akatech-card p-6 rounded-xl border border-gray-100 dark:border-white/5 border-l-4 border-l-akatech-gold shadow-md dark:shadow-none transition-all duration-300 transform hover:-translate-y-1 h-full ${
                 isClickable
                   ? "cursor-pointer hover:bg-gray-50 dark:hover:bg-[#1a1a1a]"
                   : ""
@@ -222,8 +260,8 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
                 {stat.val}
               </div>
               {stat.subtext && (
-                <p className="text-xs text-gray-500 dark:text-gray-400 capitalize mt-1">
-                  Status: {stat.subtext}
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+                  {stat.subtext}
                 </p>
               )}
             </div>
@@ -236,9 +274,14 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
         {/* Project Timeline Preview */}
         <div className="xl:col-span-2 bg-white dark:bg-akatech-card p-6 md:p-8 rounded-xl border border-gray-100 dark:border-white/5 shadow-lg dark:shadow-none transition-all duration-500 h-full flex flex-col">
           <div className="flex justify-between items-end mb-8 border-b border-gray-100 dark:border-white/5 pb-4">
-            <h2 className="text-xl md:text-2xl font-serif font-bold text-gray-900 dark:text-white">
-              Project Timeline
-            </h2>
+            <div>
+              <h2 className="text-xl md:text-2xl font-serif font-bold text-gray-900 dark:text-white">
+                Project Milestone Tracker
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Live progress for your primary active build
+              </p>
+            </div>
             <button
               onClick={() => setActiveTab("projects")}
               className="text-akatech-gold text-xs font-bold uppercase tracking-widest hover:underline"
@@ -250,7 +293,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
           {/* Simple Timeline for the first active project */}
           <div className="flex-1 overflow-y-auto pr-2">
             {projects[0] ? (
-              <div className="space-y-10 pl-6 border-l-2 border-akatech-gold/20 relative ml-2">
+              <div className="space-y-8 pl-6 border-l-2 border-akatech-gold/20 relative ml-2">
                 {projects[0].phases.map((phase, i) => (
                   <div key={i} className="relative">
                     <div
@@ -262,7 +305,7 @@ export const ClientDashboard = ({ user, notifications = [], setActiveTab }) => {
                       }`}
                     ></div>
                     <div className="bg-gray-50 dark:bg-white/5 p-4 rounded-lg hover:shadow-md transition-shadow">
-                      <h3 className="text-gray-900 dark:text-white font-bold text-lg mb-1">
+                      <h3 className="text-gray-900 dark:text-white font-bold text-base mb-1">
                         {phase.name}
                       </h3>
                       <div className="flex items-center justify-between">

@@ -1,8 +1,9 @@
-# Robots.txt for AkaTech IT Solutions
+# Robots.txt for AkaTech IT Solutions (Ghana)
 User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /admin/
+Disallow: /dashboard
 
 # Search Engine Crawlers
 User-agent: Googlebot
@@ -12,4 +13,4 @@ User-agent: Bingbot
 Allow: /
 
 # Sitemap Index
-Sitemap: https://akatech.com/sitemap.xml
+Sitemap: https://akatechcompany.vercel.app/sitemap.xml

@@ -139,11 +139,37 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
   }, [user]);
 
   const menuItems = [
-    { id: "dashboard", label: "Dashboard", icon: Icons.LayoutDashboard },
-    { id: "projects", label: "Projects", icon: Icons.Briefcase },
-    { id: "billing", label: "Billing", icon: Icons.CreditCard, badge: unpaidInvoicesCount },
-    { id: "support", label: "Support", icon: Icons.LifeBuoy },
-    { id: "profile", label: "Profile", icon: Icons.User },
+    {
+      id: "dashboard",
+      label: "Overview",
+      subtitle: "Track your active projects, unpaid invoices, and recent updates",
+      icon: Icons.LayoutDashboard,
+    },
+    {
+      id: "projects",
+      label: "My Projects",
+      subtitle: "Monitor progress, upload files, or request new software",
+      icon: Icons.Briefcase,
+    },
+    {
+      id: "billing",
+      label: "Billing & Invoices",
+      subtitle: "Pay invoices via Mobile Money or Card and download receipts",
+      icon: Icons.CreditCard,
+      badge: unpaidInvoicesCount,
+    },
+    {
+      id: "support",
+      label: "Support Helpdesk",
+      subtitle: "Message our engineering team and track ticket replies",
+      icon: Icons.LifeBuoy,
+    },
+    {
+      id: "profile",
+      label: "Account & Security",
+      subtitle: "Update your contact details, company info, and login settings",
+      icon: Icons.User,
+    },
   ];
 
   const renderTabBody = () => {
@@ -315,9 +341,15 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
             >
               <Icons.Menu className="w-6 h-6" />
             </button>
-            <h2 className="text-xl font-serif text-gray-900 dark:text-white">
-              {menuItems.find((m) => m.id === activeTab)?.label}
-            </h2>
+            <div>
+              <h2 className="text-xl font-serif text-gray-900 dark:text-white leading-tight">
+                {menuItems.find((m) => m.id === activeTab)?.label || "Profile"}
+              </h2>
+              <p className="hidden sm:block text-xs text-gray-500 dark:text-gray-400">
+                {menuItems.find((m) => m.id === activeTab)?.subtitle ||
+                  "Manage your AkaTech account and preferences"}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-3">

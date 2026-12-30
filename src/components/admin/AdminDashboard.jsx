@@ -228,15 +228,36 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
     { id: "notifications", label: "Broadcast Alert", icon: Icons.Bell, allowed: isFullAdmin },
   ].filter((a) => a.allowed);
 
+  const formatAuditAction = (raw) => {
+    if (!raw) return "System activity";
+    const map = {
+      SIGNUP_COMPLETED: "New client onboarding completed",
+      USER_LOGIN: "User signed in",
+      USER_LOGOUT: "User signed out",
+      USER_REGISTER: "New account registered",
+      CREATE_PROJECT: "New project created",
+      CREATE_TICKET: "Support ticket opened",
+      CLIENT_MESSAGE_SUBMITTED: "Contact form inquiry received",
+      INVOICE_CREATED: "Invoice issued",
+      INVOICE_PAID: "Invoice marked as paid",
+      UPDATE_PROJECT_OPTIONS: "Package pricing catalog updated",
+    };
+    if (map[raw]) return map[raw];
+    return String(raw)
+      .toLowerCase()
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  };
+
   return (
     <div className="p-4 md:p-8 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-serif text-gray-900 dark:text-white">
-            Admin Dashboard
+            Operations Overview
           </h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Live Neon PostgreSQL metrics & operational workspace
+            Monitor clients, ongoing software builds, GH₵ revenue, and open support tickets in real time.
           </p>
         </div>
         {setActiveTab && (
@@ -306,9 +327,14 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
         {/* Recent Activity */}
         <Card glass={false} className="bg-white dark:bg-akatech-card">
           <div className="flex items-center justify-between mb-6">
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white">
-              Recent Activity
-            </h3>
+            <div>
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+                Recent Activity
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Latest client actions, invoices, and staff updates
+              </p>
+            </div>
             {isFullAdmin && setActiveTab && (
               <button
                 type="button"
@@ -328,7 +354,7 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
                     <div className="w-2 h-2 mt-2 rounded-full bg-akatech-gold shrink-0"></div>
                     <div className="min-w-0">
                       <p className="text-sm text-gray-900 dark:text-white font-medium truncate">
-                        {log.action || "System activity"}
+                        {formatAuditAction(log.action)}
                       </p>
                       <p className="text-xs text-gray-500 truncate">
                         {logDate
@@ -351,12 +377,17 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
         {/* System Health */}
         <Card glass={false} className="bg-white dark:bg-akatech-card">
           <div className="flex items-center justify-between mb-6">
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white">
-              System Health
-            </h3>
-            <span className="text-xs font-mono px-2 py-1 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400">
+            <div>
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+                Platform Status
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Live server, memory, and Neon cloud database capacity
+              </p>
+            </div>
+            <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-semibold">
               {systemHealth.dbLatency !== null
-                ? `Neon ${systemHealth.dbLatency}ms`
+                ? `Healthy · ${systemHealth.dbLatency}ms`
                 : systemHealth.runtime}
             </span>
           </div>
@@ -380,7 +411,7 @@ export const AdminDashboard = ({ user, setActiveTab }) => {
             <div>
               <div className="flex justify-between text-sm mb-1">
                 <span className="text-gray-600 dark:text-gray-400">
-                  Memory Usage
+                  Application Memory
                 </span>
                 <span className="text-akatech-gold font-bold">
                   {systemHealth.memoryUsage}%

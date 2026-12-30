@@ -28,6 +28,7 @@ export const Navbar = ({
   mode,
   cycleTheme,
   onViewChange,
+  isDarkHero = false,
 }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -103,11 +104,15 @@ export const Navbar = ({
     }
   };
 
+  const overDarkHero = isDarkHero && !isScrolled;
+
   return (
     <nav
       className={`fixed w-full z-50 transition-all duration-300 ${
         isScrolled
-          ? "bg-white/90 dark:bg-akatech-dark/95 backdrop-blur-md border-b border-gray-200 dark:border-akatech-gold/20 py-4 shadow-lg dark:shadow-none"
+          ? "bg-white/95 dark:bg-akatech-dark/95 backdrop-blur-md border-b border-gray-200 dark:border-akatech-gold/20 py-4 shadow-lg dark:shadow-none"
+          : overDarkHero
+          ? "bg-gradient-to-b from-black/70 via-black/35 to-transparent py-5"
           : "bg-transparent py-6"
       }`}
     >
@@ -120,8 +125,8 @@ export const Navbar = ({
           <div className="hidden md:flex flex-col">
             <span
               className={`text-lg md:text-xl font-serif font-bold tracking-wide leading-none transition-colors duration-500 group-hover:text-akatech-gold whitespace-nowrap ${
-                isScrolled
-                  ? "text-gray-900 dark:text-white"
+                overDarkHero
+                  ? "text-white"
                   : "text-gray-900 dark:text-white"
               }`}
             >
@@ -137,14 +142,20 @@ export const Navbar = ({
           <SearchButton
             onSearch={handleSiteSearch}
             results={searchResults}
-            className="mr-2 min-h-[48px] min-w-[48px]"
+            className={`mr-2 min-h-[48px] min-w-[48px] ${
+              overDarkHero ? "text-gray-200 hover:text-akatech-gold" : ""
+            }`}
           />
 
           {["Services", "About", "Pricing"].map((item) => (
             <button
               key={item}
               onClick={() => handleNav(item.toLowerCase())}
-              className="text-sm font-bold uppercase tracking-widest text-gray-500 hover:text-akatech-gold dark:text-gray-400 dark:hover:text-akatech-gold transition-colors duration-300 relative group px-4 py-3 min-h-[48px]"
+              className={`text-sm font-bold uppercase tracking-widest transition-colors duration-300 relative group px-4 py-3 min-h-[48px] ${
+                overDarkHero
+                  ? "text-gray-200 hover:text-akatech-gold"
+                  : "text-gray-500 hover:text-akatech-gold dark:text-gray-400 dark:hover:text-akatech-gold"
+              }`}
             >
               {item}
               <span className="absolute bottom-2 left-4 right-4 h-0.5 bg-akatech-gold transition-all duration-300 w-0 group-hover:w-[calc(100%-32px)]"></span>
@@ -152,16 +163,28 @@ export const Navbar = ({
           ))}
           <button
             onClick={() => handleNav("contact")}
-            className="text-sm font-bold uppercase tracking-widest text-gray-500 hover:text-akatech-gold dark:text-gray-400 dark:hover:text-akatech-gold transition-colors duration-300 px-4 py-3 min-h-[48px]"
+            className={`text-sm font-bold uppercase tracking-widest transition-colors duration-300 px-4 py-3 min-h-[48px] ${
+              overDarkHero
+                ? "text-gray-200 hover:text-akatech-gold"
+                : "text-gray-500 hover:text-akatech-gold dark:text-gray-400 dark:hover:text-akatech-gold"
+            }`}
           >
             Contact
           </button>
 
-          <div className="w-px h-6 bg-gray-300 dark:bg-white/10 mx-2" />
+          <div
+            className={`w-px h-6 mx-2 ${
+              overDarkHero ? "bg-white/20" : "bg-gray-300 dark:bg-white/10"
+            }`}
+          />
 
           <button
             onClick={cycleTheme}
-            className="p-3 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-600 dark:text-akatech-gold transition-colors duration-300 flex items-center gap-2 group relative min-h-[48px] min-w-[48px] justify-center"
+            className={`p-3 rounded-full transition-colors duration-300 flex items-center gap-2 group relative min-h-[48px] min-w-[48px] justify-center ${
+              overDarkHero
+                ? "text-akatech-goldLight hover:bg-white/10"
+                : "hover:bg-gray-100 dark:hover:bg-white/10 text-gray-600 dark:text-akatech-gold"
+            }`}
             title={`Current: ${getThemeLabel()}. Click to cycle.`}
             aria-label={`Current theme is ${getThemeLabel()}. Click to switch theme.`}
           >
@@ -192,10 +215,18 @@ export const Navbar = ({
         </div>
 
         <div className="md:hidden flex items-center gap-2">
-          <SearchButton onSearch={handleSiteSearch} results={searchResults} />
+          <SearchButton
+            onSearch={handleSiteSearch}
+            results={searchResults}
+            className={overDarkHero ? "text-white hover:text-akatech-gold" : ""}
+          />
           <button
             onClick={cycleTheme}
-            className="text-gray-600 dark:text-akatech-gold p-3 min-w-[48px] min-h-[48px] flex items-center justify-center"
+            className={`p-3 min-w-[48px] min-h-[48px] flex items-center justify-center ${
+              overDarkHero
+                ? "text-akatech-goldLight"
+                : "text-gray-600 dark:text-akatech-gold"
+            }`}
             aria-label={`Current theme is ${getThemeLabel()}. Click to switch theme.`}
           >
             {getThemeIcon()}
@@ -281,10 +312,12 @@ Navbar.propTypes = {
   mode: PropTypes.oneOf(["light", "dark", "system"]),
   cycleTheme: PropTypes.func.isRequired,
   onViewChange: PropTypes.func.isRequired,
+  isDarkHero: PropTypes.bool,
 };
 
 Navbar.defaultProps = {
   isLoggedIn: false,
   user: null,
   mode: "system",
+  isDarkHero: false,
 };

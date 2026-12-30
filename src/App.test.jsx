@@ -34,12 +34,13 @@ describe("App Root Component", () => {
     );
   });
 
-  it("resolves direct SPA paths and renders 404 for unknown routes", async () => {
+  it("resolves direct SPA paths, updates SEO title, and renders 404 for unknown routes", async () => {
     window.history.pushState({}, "", "/privacy");
     render(<App />);
     expect(
       await screen.findByRole("heading", { name: /Privacy Policy/i }, { timeout: 5000 }),
     ).toBeInTheDocument();
+    expect(document.title).toContain("Privacy Policy");
 
     window.history.pushState({}, "", "/does-not-exist");
     render(<App />);

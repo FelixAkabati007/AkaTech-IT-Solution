@@ -114,6 +114,48 @@ const VIEW_PATHS = {
   "plan-completion": "/plan-completion",
 };
 
+const SITE_ORIGIN = "https://akatechcompany.vercel.app";
+
+const ROUTE_SEO = {
+  landing: {
+    title: "AkaTech IT Solutions | Software, Web Development & IT Services in Ghana",
+    description:
+      "Ghana's premier software engineering & IT partner. Custom web apps, Restaurant & School Management Systems, LMS portals, POS, and Mobile Money e-commerce in Accra, Kumasi & nationwide.",
+  },
+  about: {
+    title: "About & Portfolio | AkaTech IT Solutions Ghana",
+    description:
+      "Explore AkaTech IT Solutions' Ghanaian engineering team, portfolio projects, and enterprise software expertise across Kumasi, Accra, and West Africa.",
+  },
+  careers: {
+    title: "Careers in Software Engineering | AkaTech IT Solutions Ghana",
+    description:
+      "Join AkaTech IT Solutions in Ghana. Open roles in full-stack React, Node.js, UI/UX design, and cloud architecture.",
+  },
+  docs: {
+    title: "Onboarding & Pricing Guide | AkaTech IT Solutions Ghana",
+    description:
+      "Step-by-step guide to choosing a software package, signing in with Google, and launching your website or POS system with AkaTech.",
+  },
+  "plan-completion": {
+    title: "Complete Your Package | AkaTech IT Solutions Ghana",
+    description:
+      "Complete your AkaTech software package onboarding and activate your project billing in Ghana Cedis (GH₵).",
+  },
+  privacy: {
+    title: "Privacy Policy | AkaTech IT Solutions Ghana",
+    description: "How AkaTech IT Solutions protects client and business data.",
+  },
+  terms: {
+    title: "Terms of Service | AkaTech IT Solutions Ghana",
+    description: "Service terms and project engagement policy for AkaTech IT Solutions.",
+  },
+  cookie: {
+    title: "Cookie Policy | AkaTech IT Solutions Ghana",
+    description: "Cookie usage and preferences for AkaTech IT Solutions.",
+  },
+};
+
 const SECTION_TARGETS = new Set(["services", "pricing", "contact"]);
 const SHOWCASE_VIEWS = new Set(["components", "docs", "themes", "performance"]);
 
@@ -300,6 +342,27 @@ export default function App() {
     }
   }, [view, user, isLoadingUser]);
 
+  // Keep SEO metadata synchronized across SPA views for search crawlers & social shares
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const seo = ROUTE_SEO[view] || ROUTE_SEO.landing;
+    const canonicalPath = VIEW_PATHS[view] || "/";
+    const canonicalUrl = `${SITE_ORIGIN}${canonicalPath === "/" ? "/" : canonicalPath}`;
+
+    document.title = seo.title;
+
+    const setMeta = (selector, attr, value) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, value);
+    };
+    setMeta('meta[name="description"]', "content", seo.description);
+    setMeta('meta[property="og:title"]', "content", seo.title);
+    setMeta('meta[property="og:description"]', "content", seo.description);
+    setMeta('meta[property="og:url"]', "content", canonicalUrl);
+    setMeta('meta[property="twitter:url"]', "content", canonicalUrl);
+    setMeta('link[rel="canonical"]', "href", canonicalUrl);
+  }, [view]);
+
   const routeAfterAuth = (loggedInUser) => {
     const pending = selectedPlan || readPendingPlan();
     if (pending && !STAFF_ROLES.has(loggedInUser?.role)) {
@@ -484,8 +547,8 @@ export default function App() {
                         className="w-full h-full object-cover object-center opacity-70 filter brightness-[0.70] contrast-[1.05]"
                       />
                     </picture>
-                    {/* Dark overlay for contrast and legibility */}
-                    <div className="absolute inset-0 bg-black/45 dark:bg-black/65"></div>
+                    {/* Dark gradient overlay for crisp text contrast and legibility */}
+                    <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/55 to-black/40 dark:from-black/80 dark:via-black/65 dark:to-black/55"></div>
                   </div>
                 )}
                 <picture
@@ -526,6 +589,7 @@ export default function App() {
                     mode={mode}
                     cycleTheme={cycleTheme}
                     onViewChange={handleNavigate}
+                    isDarkHero={view === "landing"}
                   />
                 )}
                 {view === "dashboard" && isLoadingUser && (

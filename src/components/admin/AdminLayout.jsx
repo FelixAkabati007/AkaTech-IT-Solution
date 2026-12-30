@@ -47,15 +47,15 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
   const isFinance = user?.role === "finance";
 
   const allMenuItems = [
-    { id: "dashboard", label: "Dashboard", icon: Icons.LayoutDashboard, roles: ["admin", "super_admin", "project_manager", "finance"] },
-    { id: "messages", label: "Messages", icon: Icons.MessageSquare, roles: ["admin", "super_admin", "project_manager", "finance"] },
-    { id: "notifications", label: "Notifications", icon: Icons.Bell, roles: ["admin", "super_admin"] },
-    { id: "clients", label: "Clients", icon: Icons.Users, roles: ["admin", "super_admin", "project_manager", "finance"] },
-    { id: "projects", label: "Projects", icon: Icons.Briefcase, roles: ["admin", "super_admin", "project_manager"] },
-    { id: "subscriptions", label: "Subscriptions", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
-    { id: "billing", label: "Billing", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
-    { id: "support", label: "Support", icon: Icons.LifeBuoy, roles: ["admin", "super_admin", "project_manager"] },
-    { id: "settings", label: "Settings", icon: Icons.Settings, roles: ["admin", "super_admin"] },
+    { id: "dashboard", label: "Operations Overview", subtitle: "Monitor clients, active builds, GH₵ revenue, and open support", icon: Icons.LayoutDashboard, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "messages", label: "Email Inbox", subtitle: "Read inbound client inquiries and send replies", icon: Icons.MessageSquare, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "notifications", label: "Announcements", subtitle: "Broadcast important notices to clients and staff", icon: Icons.Bell, roles: ["admin", "super_admin"] },
+    { id: "clients", label: "Client Directory", subtitle: "Manage registered user accounts, roles, and access", icon: Icons.Users, roles: ["admin", "super_admin", "project_manager", "finance"] },
+    { id: "projects", label: "Project Pipeline", subtitle: "Update project status, assign work, and upload deliverables", icon: Icons.Briefcase, roles: ["admin", "super_admin", "project_manager"] },
+    { id: "subscriptions", label: "Subscriptions & Plans", subtitle: "Approve pending packages and manage active client plans", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
+    { id: "billing", label: "Invoices & Payments", subtitle: "Create invoices, verify MoMo/Card payments, and export PDFs", icon: Icons.CreditCard, roles: ["admin", "super_admin", "finance"] },
+    { id: "support", label: "Support Queue", subtitle: "Respond to client tickets and resolve help requests", icon: Icons.LifeBuoy, roles: ["admin", "super_admin", "project_manager"] },
+    { id: "settings", label: "Platform Settings", subtitle: "Manage package pricing, audit trail, and system settings", icon: Icons.Settings, roles: ["admin", "super_admin"] },
   ];
 
   const menuItems = allMenuItems.filter(
@@ -233,9 +233,15 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
             >
               <Icons.Menu className="w-6 h-6" />
             </button>
-            <h2 className="text-xl font-serif text-gray-900 dark:text-white">
-              {menuItems.find((m) => m.id === activeTab)?.label || "Profile"}
-            </h2>
+            <div>
+              <h2 className="text-xl font-serif text-gray-900 dark:text-white leading-tight">
+                {menuItems.find((m) => m.id === activeTab)?.label || "Profile Settings"}
+              </h2>
+              <p className="hidden sm:block text-xs text-gray-500 dark:text-gray-400">
+                {menuItems.find((m) => m.id === activeTab)?.subtitle ||
+                  "Manage your administrator profile and security credentials"}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-4">
