@@ -114,11 +114,13 @@ export const ClientProjects = ({ user }) => {
       socket.on("update_projects", handleSync);
       socket.on("delete_projects", handleSync);
       socket.on("notification", handleSync);
+      socket.on("dashboard_update", handleSync);
       return () => {
         socket.off("new_project", handleSync);
         socket.off("update_projects", handleSync);
         socket.off("delete_projects", handleSync);
         socket.off("notification", handleSync);
+        socket.off("dashboard_update", handleSync);
       };
     }
     const interval = setInterval(() => {

@@ -107,21 +107,12 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
       }
     };
 
-    socket.on("notification", handleNotification);
-
-    return () => {
-      socket.off("notification", handleNotification);
-    };
-  }, [socket, user]);
-
-  // Check for unpaid invoices badge on portal load without hijacking Dashboard tab
-  useEffect(() => {
-    if (!user || hasCheckedInitialInvoices.current) return;
-    hasCheckedInitialInvoices.current = true;
     const checkInvoices = async () => {
+      if (!user) return;
       try {
         const res = await fetch("/api/client/invoices", {
           credentials: "include",
+          cache: "no-store",
         });
         if (res.ok) {
           const invoices = await res.json();
@@ -135,7 +126,68 @@ export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
         console.error("Error checking invoices:", error);
       }
     };
-    checkInvoices();
+
+    const handleSync = () => {
+      fetchNotifications();
+      checkInvoices();
+    };
+
+    socket.on("notification", handleNotification);
+    socket.on("dashboard_update", handleSync);
+    socket.on("invoice_created", checkInvoices);
+    socket.on("invoice_generated", checkInvoices);
+    socket.on("invoice_updated", checkInvoices);
+    socket.on("invoice_paid", checkInvoices);
+    socket.on("invoice_deleted", checkInvoices);
+
+    return () => {
+      socket.off("notification", handleNotification);
+      socket.off("dashboard_update", handleSync);
+      socket.off("invoice_created", checkInvoices);
+      socket.off("invoice_generated", checkInvoices);
+      socket.off("invoice_updated", checkInvoices);
+      socket.off("invoice_paid", checkInvoices);
+      socket.off("invoice_deleted", checkInvoices);
+    };
+  }, [socket, user]);
+
+  // Keep unpaid invoices badge synced on initial load and local billing mutations
+  useEffect(() => {
+    if (!user) return;
+    const checkInvoices = async () => {
+      try {
+        const res = await fetch("/api/client/invoices", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const invoices = await res.json();
+          const unpaidCount = (Array.isArray(invoices) ? invoices : []).filter((inv) => {
+            const st = (inv.status || "").toLowerCase();
+            return st === "sent" || st === "overdue" || st === "unpaid";
+          }).length;
+          setUnpaidInvoicesCount(unpaidCount);
+        }
+      } catch (error) {
+        console.error("Error checking invoices:", error);
+      }
+    };
+
+    if (!hasCheckedInitialInvoices.current) {
+      hasCheckedInitialInvoices.current = true;
+      checkInvoices();
+    }
+
+    const handleLocalSync = () => {
+      checkInvoices();
+      fetchNotifications();
+    };
+    window.addEventListener("billingUpdated", handleLocalSync);
+    window.addEventListener("dashboardUpdated", handleLocalSync);
+    return () => {
+      window.removeEventListener("billingUpdated", handleLocalSync);
+      window.removeEventListener("dashboardUpdated", handleLocalSync);
+    };
   }, [user]);
 
   const menuItems = [

@@ -154,26 +154,37 @@ const getSyncState = async ({ userId, email, role } = {}) => {
         return ms > max ? ms : max;
       }, 0);
 
-    const [projRows, invRows, subRows, tickRows, notifRows] = await Promise.all([
-      projectFilter
-        ? db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects).where(projectFilter)
-        : db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects),
-      invoiceFilter
-        ? db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices).where(invoiceFilter)
-        : db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices),
-      subFilter
-        ? db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions).where(subFilter)
-        : db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions),
-      ticketFilter
-        ? db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets).where(ticketFilter)
-        : db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets),
-      db
-        .select()
-        .from(notifications)
-        .where(or(...notifConds))
-        .orderBy(desc(notifications.createdAt))
-        .limit(1),
-    ]);
+    const [projRows, invRows, subRows, tickRows, notifRows, userRows, msgRows, optRows] =
+      await Promise.all([
+        projectFilter
+          ? db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects).where(projectFilter)
+          : db.select({ status: projects.status, updatedAt: projects.updatedAt, createdAt: projects.createdAt }).from(projects),
+        invoiceFilter
+          ? db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices).where(invoiceFilter)
+          : db.select({ status: invoices.status, updatedAt: invoices.updatedAt, createdAt: invoices.createdAt }).from(invoices),
+        subFilter
+          ? db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions).where(subFilter)
+          : db.select({ status: subscriptions.status, updatedAt: subscriptions.updatedAt, createdAt: subscriptions.createdAt }).from(subscriptions),
+        ticketFilter
+          ? db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets).where(ticketFilter)
+          : db.select({ status: tickets.status, updatedAt: tickets.updatedAt, createdAt: tickets.createdAt }).from(tickets),
+        db
+          .select()
+          .from(notifications)
+          .where(or(...notifConds))
+          .orderBy(desc(notifications.createdAt))
+          .limit(1),
+        isStaff
+          ? db.select({ updatedAt: users.updatedAt, createdAt: users.createdAt }).from(users)
+          : Promise.resolve([]),
+        isStaff
+          ? db.select({ createdAt: messages.createdAt }).from(messages)
+          : Promise.resolve([]),
+        db
+          .select({ updatedAt: systemSettings.updatedAt })
+          .from(systemSettings)
+          .where(eq(systemSettings.key, "project_options")),
+      ]);
 
     const latestNotification = notifRows[0] || null;
     const notifSig = latestNotification
@@ -185,10 +196,21 @@ const getSyncState = async ({ userId, email, role } = {}) => {
       return `${rows.length}:${toMaxMs(rows)}:${statuses}`;
     };
 
-    const version = `p(${sigPart(projRows)})|i(${sigPart(invRows)})|s(${sigPart(subRows)})|t(${sigPart(tickRows)})|n(${notifSig})`;
+    const parts = {
+      projects: sigPart(projRows),
+      invoices: sigPart(invRows),
+      subscriptions: sigPart(subRows),
+      tickets: sigPart(tickRows),
+      users: `${userRows.length}:${toMaxMs(userRows)}`,
+      messages: `${msgRows.length}:${toMaxMs(msgRows)}`,
+      options: `${optRows.length}:${toMaxMs(optRows)}`,
+    };
+
+    const version = `p(${parts.projects})|i(${parts.invoices})|s(${parts.subscriptions})|t(${parts.tickets})|u(${parts.users})|m(${parts.messages})|o(${parts.options})|n(${notifSig})`;
 
     return {
       version,
+      parts,
       latestNotification,
     };
   } catch (error) {

@@ -352,7 +352,7 @@ app.get("/api/sync/events", authenticateToken, async (req, res) => {
     if (typeof res.flush === "function") res.flush();
   };
 
-  res.write("retry: 1500\n\n");
+  res.write("retry: 500\n\n");
 
   const initialState =
     typeof dal.getSyncState === "function"
@@ -366,12 +366,29 @@ app.get("/api/sync/events", authenticateToken, async (req, res) => {
       : null;
 
   let lastVersion = initialState?.version || "";
+  let lastParts = initialState?.parts || {};
   let lastNotifId = initialState?.latestNotification?.id || null;
 
   writeSse("connected", {
     version: lastVersion || "0",
     timestamp: Date.now(),
   });
+
+  if (
+    req.query.since &&
+    lastVersion &&
+    req.query.since !== "0" &&
+    req.query.since !== lastVersion
+  ) {
+    writeSse("dashboard_update", {
+      version: lastVersion,
+      source: "reconnect-catchup",
+      timestamp: Date.now(),
+    });
+    if (initialState?.latestNotification) {
+      writeSse("notification", initialState.latestNotification);
+    }
+  }
 
   if (req.query.once === "1") {
     closed = true;
@@ -388,7 +405,7 @@ app.get("/api/sync/events", authenticateToken, async (req, res) => {
 
   syncBus.on("event", onSyncBusEvent);
 
-  const dbPollMs = Number(process.env.SSE_DB_POLL_MS) || 3000;
+  const dbPollMs = Number(process.env.SSE_DB_POLL_MS) || 1500;
   const dbPollTimer = setInterval(async () => {
     if (closed || typeof dal.getSyncState !== "function") return;
     try {
@@ -399,7 +416,31 @@ app.get("/api/sync/events", authenticateToken, async (req, res) => {
       });
       if (!nextState) return;
       if (nextState.version && nextState.version !== lastVersion) {
+        const nextParts = nextState.parts || {};
+        if (nextParts.projects !== lastParts.projects) {
+          writeSse("update_projects", { source: "neon" });
+        }
+        if (nextParts.invoices !== lastParts.invoices) {
+          writeSse("invoice_updated", { source: "neon" });
+        }
+        if (nextParts.subscriptions !== lastParts.subscriptions) {
+          writeSse("subscription_updated", { source: "neon" });
+        }
+        if (nextParts.tickets !== lastParts.tickets) {
+          writeSse("update_tickets", { source: "neon" });
+        }
+        if (nextParts.users !== lastParts.users) {
+          writeSse("user_registered", { source: "neon" });
+        }
+        if (nextParts.messages !== lastParts.messages) {
+          writeSse("new_message", { source: "neon" });
+        }
+        if (nextParts.options !== lastParts.options) {
+          writeSse("project_options_updated", { source: "neon" });
+        }
+
         lastVersion = nextState.version;
+        lastParts = nextParts;
         writeSse("dashboard_update", {
           version: lastVersion,
           source: "neon",
@@ -431,6 +472,7 @@ app.get("/api/sync/events", authenticateToken, async (req, res) => {
   const cycleTimer =
     maxStreamMs > 0
       ? setTimeout(() => {
+          writeSse("cycle", { version: lastVersion || "0" });
           cleanup();
           if (!res.writableEnded) res.end();
         }, maxStreamMs)
@@ -1422,6 +1464,7 @@ app.put(
       });
 
       const { passwordHash, ...safeUser } = updatedUser;
+      io.emit("dashboard_update", { resource: "users" });
       res.json({ user: safeUser });
     } catch (error) {
       console.error("Update User Error:", error);
@@ -1451,6 +1494,8 @@ app.delete(
         targetUserId: id,
         email: deleted.email,
       });
+      io.emit("user_deleted", id);
+      io.emit("dashboard_update", { resource: "users" });
       res.json({ message: "User deleted successfully" });
     } catch (error) {
       console.error("Delete User Error:", error);

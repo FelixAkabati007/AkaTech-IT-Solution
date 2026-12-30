@@ -2,10 +2,12 @@ import React, { useState, useEffect } from "react";
 import { Icons } from "@components/ui/Icons";
 import { Pencil, Trash2, X } from "lucide-react";
 import { PROJECT_TYPES, PRICING_PACKAGES } from "../../lib/constants";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 
 const API_URL = "/api";
 
 export const AdminSubscriptions = ({ onNavigateTab }) => {
+  const { socket } = useSyncStatus() || {};
   const [subscriptions, setSubscriptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -98,6 +100,7 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
         `${API_URL}/subscriptions?page=${page}&limit=${limit}&status=${statusFilter}`,
         {
           credentials: "include",
+          cache: "no-store",
         }
       );
 
@@ -118,10 +121,29 @@ export const AdminSubscriptions = ({ onNavigateTab }) => {
 
   useEffect(() => {
     fetchSubscriptions();
-
-    // Listen for updates from other tabs/windows if needed,
-    // but main sync comes from API fetch on mount/update.
   }, [page, statusFilter]);
+
+  useEffect(() => {
+    const handleSync = () => fetchSubscriptions();
+    const syncEvents = [
+      "subscription_created",
+      "subscription_updated",
+      "delete_subscriptions",
+      "invoice_paid",
+      "new_invoice_request",
+      "dashboard_update",
+    ];
+    if (socket) {
+      syncEvents.forEach((evt) => socket.on(evt, handleSync));
+    }
+    window.addEventListener("subscriptionUpdated", handleSync);
+    return () => {
+      if (socket) {
+        syncEvents.forEach((evt) => socket.off(evt, handleSync));
+      }
+      window.removeEventListener("subscriptionUpdated", handleSync);
+    };
+  }, [socket, page, statusFilter]);
 
   const handleApprove = async (sub) => {
     if (processingId === sub.id) return;

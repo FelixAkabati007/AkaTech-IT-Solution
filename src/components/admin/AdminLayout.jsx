@@ -100,8 +100,25 @@ export const AdminLayout = ({ user, onLogout, onUserUpdate }) => {
       }
     };
 
+    const handleRefreshNotifs = () => {
+      fetchAdminNotifications();
+    };
+
+    const refreshEvents = [
+      "dashboard_update",
+      "new_project",
+      "new_ticket",
+      "new_invoice_request",
+      "subscription_created",
+      "invoice_paid",
+    ];
+
     socket.on("notification", handleNotification);
-    return () => socket.off("notification", handleNotification);
+    refreshEvents.forEach((evt) => socket.on(evt, handleRefreshNotifs));
+    return () => {
+      socket.off("notification", handleNotification);
+      refreshEvents.forEach((evt) => socket.off(evt, handleRefreshNotifs));
+    };
   }, [socket, user?.id]);
 
   const handleMarkNotificationRead = async (id) => {

@@ -1549,6 +1549,13 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(streamRes.headers.get("content-type")).toContain("text/event-stream");
       expect(streamRes.data).toContain("event: connected");
       expect(streamRes.data).toContain("version");
+
+      const catchupRes = await api("/api/sync/events?once=1&since=stale-ver", {
+        role: "admin",
+      });
+      expect(catchupRes.status).toBe(200);
+      expect(catchupRes.data).toContain("event: dashboard_update");
+      expect(catchupRes.data).toContain("reconnect-catchup");
     });
   });
 });

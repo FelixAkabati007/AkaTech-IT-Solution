@@ -150,16 +150,23 @@ export const AdminMessages = () => {
       fetchClients();
     };
 
+    const handleDashboardSync = () => {
+      fetchMessages();
+      fetchClients();
+    };
+
     socket.on("new_message", handleNewMessage);
     socket.on("update_messages", handleUpdateMessages);
     socket.on("delete_messages", handleDeleteMessages);
     socket.on("update_subscriptions", handleUpdateSubscriptions);
+    socket.on("dashboard_update", handleDashboardSync);
 
     return () => {
       socket.off("new_message", handleNewMessage);
       socket.off("update_messages", handleUpdateMessages);
       socket.off("delete_messages", handleDeleteMessages);
       socket.off("update_subscriptions", handleUpdateSubscriptions);
+      socket.off("dashboard_update", handleDashboardSync);
     };
   }, [socket, selectedMessage]);
 

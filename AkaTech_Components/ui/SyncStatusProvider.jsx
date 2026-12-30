@@ -171,15 +171,91 @@ export const SyncStatusProvider = ({ children }) => {
     let sseBus = null;
     let activeSseStarting = false;
 
-    const closeSse = () => {
+    let lastKnownVersion = "";
+    let cycleReconnectTimer = null;
+
+    const closeSse = (keepBus = false) => {
+      clearTimeout(cycleReconnectTimer);
       if (eventSource) {
         eventSource.close();
         eventSource = null;
       }
-      if (sseBus) {
+      if (!keepBus && sseBus) {
         sseBus.disconnect();
         sseBus = null;
       }
+    };
+
+    const openEventSource = () => {
+      if (!isMountedRef.current || typeof EventSource === "undefined") return;
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      if (!sseBus) {
+        sseBus = createSseEventBus();
+        setSocket(sseBus);
+      }
+
+      const streamUrl = lastKnownVersion
+        ? `/api/sync/events?since=${encodeURIComponent(lastKnownVersion)}`
+        : "/api/sync/events";
+
+      eventSource = new EventSource(streamUrl, {
+        withCredentials: true,
+      });
+
+      eventSource.addEventListener("connected", (evt) => {
+        if (!isMountedRef.current) return;
+        try {
+          const data = evt?.data ? JSON.parse(evt.data) : {};
+          if (data?.version) lastKnownVersion = data.version;
+        } catch {
+          // Ignore parse error
+        }
+        setStatus((prev) => (prev === "error" ? prev : "synced"));
+        setLastSync(new Date());
+      });
+
+      eventSource.addEventListener("cycle", (evt) => {
+        if (!isMountedRef.current) return;
+        try {
+          const data = evt?.data ? JSON.parse(evt.data) : {};
+          if (data?.version) lastKnownVersion = data.version;
+        } catch {
+          // Ignore parse error
+        }
+        closeSse(true);
+        cycleReconnectTimer = setTimeout(() => {
+          openEventSource();
+        }, 100);
+      });
+
+      SSE_EVENTS.forEach((evtName) => {
+        eventSource.addEventListener(evtName, (evt) => {
+          if (!isMountedRef.current) return;
+          let parsed = {};
+          try {
+            parsed = evt?.data ? JSON.parse(evt.data) : {};
+          } catch {
+            parsed = {};
+          }
+          if (parsed?.version) lastKnownVersion = parsed.version;
+          setStatus("syncing");
+          setLastSync(new Date());
+          sseBus?.emit(evtName, parsed);
+          window.dispatchEvent(new CustomEvent("dashboardUpdated"));
+          setTimeout(() => {
+            if (isMountedRef.current) {
+              setStatus((prev) => (prev === "syncing" ? "synced" : prev));
+            }
+          }, 800);
+        });
+      });
+
+      eventSource.onerror = () => {
+        // Native EventSource handles transient reconnects
+      };
     };
 
     const startSseIfAuthenticated = async () => {
@@ -199,50 +275,18 @@ export const SyncStatusProvider = ({ children }) => {
 
         if (!isMountedRef.current) return;
         if (!res || !res.ok) {
-          closeSse();
+          closeSse(false);
           if (IS_SERVERLESS_HOST) setSocket(null);
           return;
         }
 
+        const versionJson = await res.json().catch(() => null);
+        if (versionJson?.version) {
+          lastKnownVersion = versionJson.version;
+        }
+
         if (eventSource) return;
-
-        sseBus = createSseEventBus();
-        setSocket(sseBus);
-
-        eventSource = new EventSource("/api/sync/events", {
-          withCredentials: true,
-        });
-
-        eventSource.addEventListener("connected", () => {
-          if (!isMountedRef.current) return;
-          setStatus((prev) => (prev === "error" ? prev : "synced"));
-          setLastSync(new Date());
-        });
-
-        SSE_EVENTS.forEach((evtName) => {
-          eventSource.addEventListener(evtName, (evt) => {
-            if (!isMountedRef.current) return;
-            let parsed = {};
-            try {
-              parsed = evt?.data ? JSON.parse(evt.data) : {};
-            } catch {
-              parsed = {};
-            }
-            setStatus("syncing");
-            setLastSync(new Date());
-            sseBus?.emit(evtName, parsed);
-            window.dispatchEvent(new CustomEvent("dashboardUpdated"));
-            setTimeout(() => {
-              if (isMountedRef.current) {
-                setStatus((prev) => (prev === "syncing" ? "synced" : prev));
-              }
-            }, 800);
-          });
-        });
-
-        eventSource.onerror = () => {
-          // Allow EventSource native retry unless session ended
-        };
+        openEventSource();
       } finally {
         activeSseStarting = false;
       }

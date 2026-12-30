@@ -162,6 +162,7 @@ export const ClientBilling = ({ user }) => {
     socket.on("invoice_updated", handleInvoiceUpdated);
     socket.on("invoice_paid", handleInvoicePaid);
     socket.on("invoice_deleted", handleInvoiceDeleted);
+    socket.on("dashboard_update", fetchData);
     socket.on("project_options_updated", handleProjectOptionsUpdated);
 
     socket.on("connect", () => setSocketStatus("connected"));
@@ -174,6 +175,7 @@ export const ClientBilling = ({ user }) => {
       socket.off("invoice_updated", handleInvoiceUpdated);
       socket.off("invoice_paid", handleInvoicePaid);
       socket.off("invoice_deleted", handleInvoiceDeleted);
+      socket.off("dashboard_update", fetchData);
       socket.off("project_options_updated", handleProjectOptionsUpdated);
       socket.off("connect");
       socket.off("disconnect");
@@ -526,6 +528,8 @@ export const ClientBilling = ({ user }) => {
         setInvoices(updatedInvoices);
 
         addToast("Payment successful!", "success");
+        window.dispatchEvent(new CustomEvent("billingUpdated"));
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
         setIsPaymentModalOpen(false);
         setPaymentInvoice(null);
         setPaymentDetails({ cardNumber: "", expiry: "", cvv: "" });

@@ -2,10 +2,12 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icons } from "@components/ui/Icons";
 import { useToast } from "@components/ui/ToastProvider";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 import { ClientQuickGuide } from "./ClientQuickGuide";
 
 export const ClientSupport = ({ user }) => {
   const { addToast } = useToast();
+  const { socket } = useSyncStatus() || {};
   const [tickets, setTickets] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -23,10 +25,16 @@ export const ClientSupport = ({ user }) => {
     try {
       const res = await fetch("/api/client/tickets", {
         credentials: "include",
+        cache: "no-store",
       });
       if (res.ok) {
-        const data = await res.json();
+        const raw = await res.json();
+        const data = Array.isArray(raw) ? raw : [];
         setTickets(data);
+        setSelectedTicket((prev) => {
+          if (!prev) return null;
+          return data.find((t) => t.id === prev.id) || null;
+        });
       }
     } catch (err) {
       console.error("Failed to fetch tickets", err);
@@ -35,6 +43,17 @@ export const ClientSupport = ({ user }) => {
 
   useEffect(() => {
     fetchTickets();
+    const handleSync = () => fetchTickets();
+    const syncEvents = [
+      "new_ticket",
+      "update_tickets",
+      "delete_tickets",
+      "notification",
+      "dashboard_update",
+    ];
+    if (socket) {
+      syncEvents.forEach((evt) => socket.on(evt, handleSync));
+    }
 
     // Poll for updates when tab is visible
     const interval = setInterval(() => {
@@ -42,8 +61,13 @@ export const ClientSupport = ({ user }) => {
         fetchTickets();
       }
     }, 20000);
-    return () => clearInterval(interval);
-  }, [user.email]);
+    return () => {
+      if (socket) {
+        syncEvents.forEach((evt) => socket.off(evt, handleSync));
+      }
+      clearInterval(interval);
+    };
+  }, [user.email, socket]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -64,6 +88,7 @@ export const ClientSupport = ({ user }) => {
         await fetchTickets();
         setIsModalOpen(false);
         setNewTicket({ subject: "", priority: "Normal", message: "" });
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
         addToast("Support ticket submitted", "success");
       } else {
         const errData = await res.json().catch(() => ({}));
@@ -102,6 +127,7 @@ export const ClientSupport = ({ user }) => {
         setTickets(updatedTickets);
         setSelectedTicket(updatedTicket);
         setReplyMessage("");
+        window.dispatchEvent(new CustomEvent("dashboardUpdated"));
         addToast("Reply sent", "success");
       } else {
         const errData = await res.json().catch(() => ({}));

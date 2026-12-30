@@ -144,6 +144,7 @@ export const AdminBilling = () => {
       socket.on("invoice_created", handleInvoiceSync);
       socket.on("invoice_updated", handleInvoiceSync);
       socket.on("invoice_deleted", handleInvoiceSync);
+      socket.on("dashboard_update", handleInvoiceSync);
 
       return () => {
         socket.off("new_invoice_request", handleNewRequest);
@@ -151,6 +152,7 @@ export const AdminBilling = () => {
         socket.off("invoice_created", handleInvoiceSync);
         socket.off("invoice_updated", handleInvoiceSync);
         socket.off("invoice_deleted", handleInvoiceSync);
+        socket.off("dashboard_update", handleInvoiceSync);
       };
     }
   }, [socket]);

@@ -123,18 +123,33 @@ export const AdminClients = () => {
       fetchInvoices();
     };
 
+    const handleFullSync = () => {
+      fetchUsers();
+      fetchInvoices();
+    };
+
     socket.on("user_registered", handleUserRegistered);
     socket.on("invoice_generated", handleInvoiceUpdate);
     socket.on("invoice_paid", handleInvoiceUpdate);
+    socket.on("invoice_created", handleInvoiceUpdate);
+    socket.on("invoice_updated", handleInvoiceUpdate);
+    socket.on("invoice_deleted", handleInvoiceUpdate);
     socket.on("new_invoice_request", handleInvoiceUpdate);
+    socket.on("user_deleted", handleFullSync);
+    socket.on("dashboard_update", handleFullSync);
 
     return () => {
       socket.off("user_registered", handleUserRegistered);
       socket.off("invoice_generated", handleInvoiceUpdate);
       socket.off("invoice_paid", handleInvoiceUpdate);
+      socket.off("invoice_created", handleInvoiceUpdate);
+      socket.off("invoice_updated", handleInvoiceUpdate);
+      socket.off("invoice_deleted", handleInvoiceUpdate);
       socket.off("new_invoice_request", handleInvoiceUpdate);
+      socket.off("user_deleted", handleFullSync);
+      socket.off("dashboard_update", handleFullSync);
     };
-  }, [socket, addToast, fetchInvoices]);
+  }, [socket, addToast, fetchInvoices, fetchUsers]);
 
   const handleRegister = async (e) => {
     e.preventDefault();

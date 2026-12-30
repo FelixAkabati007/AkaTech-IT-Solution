@@ -2,9 +2,11 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Icons } from "@components/ui/Icons";
 import { AnimatePresence, motion } from "framer-motion";
 import { useToast } from "@components/ui/ToastProvider";
+import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 
 export const AdminSupport = () => {
   const { addToast } = useToast();
+  const { socket } = useSyncStatus() || {};
   const [tickets, setTickets] = useState([]);
   const [replyText, setReplyText] = useState("");
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -17,16 +19,16 @@ export const AdminSupport = () => {
     try {
       const res = await fetch("/api/tickets", {
         credentials: "include",
+        cache: "no-store",
       });
       if (!res.ok) throw new Error("Failed to fetch support tickets");
       const data = await res.json();
-      setTickets(Array.isArray(data) ? data : []);
-      if (selectedTicket) {
-        const refreshed = (Array.isArray(data) ? data : []).find(
-          (t) => t.id === selectedTicket.id
-        );
-        if (refreshed) setSelectedTicket(refreshed);
-      }
+      const list = Array.isArray(data) ? data : [];
+      setTickets(list);
+      setSelectedTicket((prev) => {
+        if (!prev) return null;
+        return list.find((t) => t.id === prev.id) || null;
+      });
     } catch (e) {
       console.error(e);
       addToast("Failed to load support tickets", "error");
@@ -35,13 +37,28 @@ export const AdminSupport = () => {
 
   useEffect(() => {
     fetchTickets();
+    const handleSync = () => fetchTickets();
+    const syncEvents = [
+      "new_ticket",
+      "update_tickets",
+      "delete_tickets",
+      "dashboard_update",
+    ];
+    if (socket) {
+      syncEvents.forEach((evt) => socket.on(evt, handleSync));
+    }
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
         fetchTickets();
       }
     }, 20000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      if (socket) {
+        syncEvents.forEach((evt) => socket.off(evt, handleSync));
+      }
+      clearInterval(interval);
+    };
+  }, [socket]);
 
   const handleUpdateStatus = async (id, newStatus) => {
     try {
