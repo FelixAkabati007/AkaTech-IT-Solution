@@ -488,16 +488,26 @@ export default function App() {
                     <div className="absolute inset-0 bg-black/45 dark:bg-black/65"></div>
                   </div>
                 )}
-                <picture>
+                <picture
+                  data-testid="ghana-flag-accent"
+                  aria-hidden="true"
+                  className="fixed bottom-0 left-0 pointer-events-none select-none w-[220px] md:w-[340px] opacity-20 dark:opacity-20 z-[2]"
+                  style={{
+                    WebkitMaskImage:
+                      "radial-gradient(ellipse 100% 100% at 0% 100%, rgba(0,0,0,1) 58%, rgba(0,0,0,0.65) 80%, rgba(0,0,0,0) 98%)",
+                    maskImage:
+                      "radial-gradient(ellipse 100% 100% at 0% 100%, rgba(0,0,0,1) 58%, rgba(0,0,0,0.65) 80%, rgba(0,0,0,0) 98%)",
+                  }}
+                >
                   <source srcSet="/background-accent.webp" type="image/webp" />
                   <img
-                    src="/background-accent.jpg"
+                    src="/background-accent.png"
                     alt=""
                     width="340"
                     height="227"
                     fetchPriority="low"
                     decoding="async"
-                    className="fixed bottom-0 left-0 pointer-events-none w-[220px] md:w-[340px] opacity-15 dark:opacity-15 z-0"
+                    className="w-full h-auto block"
                   />
                 </picture>
                 <AdinkraBackground seedKey={view} />

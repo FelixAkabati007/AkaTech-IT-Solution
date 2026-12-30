@@ -18,10 +18,20 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 describe("App Root Component", () => {
-  it("renders landing page elements without crashing", async () => {
+  it("renders landing page elements without crashing and keeps transparent Ghana flag visible above sections", async () => {
     window.history.pushState({}, "", "/");
     const { container } = render(<App />);
     expect(container).toBeTruthy();
+
+    const flag = screen.getByTestId("ghana-flag-accent");
+    expect(flag.className).toContain("fixed");
+    expect(flag.className).toContain("bottom-0");
+    expect(flag.className).toContain("left-0");
+    expect(flag.className).toContain("pointer-events-none");
+    expect(flag.className).toContain("z-[2]");
+    expect(flag.querySelector("img")?.getAttribute("src")).toBe(
+      "/background-accent.png"
+    );
   });
 
   it("resolves direct SPA paths and renders 404 for unknown routes", async () => {
