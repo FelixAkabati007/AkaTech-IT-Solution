@@ -400,6 +400,15 @@ beforeAll(async () => {
     getSubscriptionById: vi.fn(
       async (id) => store.subscriptions.find((s) => s.id === id) || null
     ),
+    createSubscription: vi.fn(async (data) => {
+      const created = {
+        id: data.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date(),
+        ...data,
+      };
+      store.subscriptions.push(created);
+      return created;
+    }),
     updateSubscription: vi.fn(async (id, patch) => {
       const idx = store.subscriptions.findIndex((s) => s.id === id);
       if (idx === -1) return null;
@@ -1300,6 +1309,60 @@ describe("Cross-Role RBAC & Workflow API", () => {
       expect(emailRes.status).toBe(200);
       expect(emailRes.data.record?.direction).toBe("outbound");
       expect(store.messages.some((m) => m.direction === "outbound" && m.email === "client1@example.com")).toBe(true);
+    });
+
+    it("creates linked project, subscription, and invoice records on POST /api/signup/complete", async () => {
+      // 1. Existing authenticated client completing package selection
+      const clientCompleteRes = await api("/api/signup/complete", {
+        method: "POST",
+        role: "client",
+        body: {
+          email: "client1@example.com",
+          finalData: {
+            name: "Client One",
+            phone: "0240000001",
+            companyName: "Client One Ltd",
+            selectedPackage: "Business & Company Growth",
+            notes: "Launch new corporate site with client portal",
+          },
+        },
+      });
+      expect(clientCompleteRes.status).toBe(200);
+      expect(clientCompleteRes.data.project).toBeTruthy();
+      expect(clientCompleteRes.data.project.plan).toBe("Business & Company Growth");
+      expect(clientCompleteRes.data.project.userId).toBe("user-client-1");
+      expect(clientCompleteRes.data.subscription).toBeTruthy();
+      expect(clientCompleteRes.data.subscription.plan).toBe("Business & Company Growth");
+      expect(clientCompleteRes.data.invoice).toBeTruthy();
+      expect(clientCompleteRes.data.invoice.projectId).toBe(clientCompleteRes.data.project.id);
+      expect(clientCompleteRes.data.invoice.amount).toBe("6500");
+
+      // 2. Newly verified Google signup completing package selection via signupToken
+      const signupToken = jwt.sign(
+        { email: "fresh.pkg@example.com", verified: true },
+        process.env.JWT_SECRET,
+        { expiresIn: "1h" },
+      );
+      const freshCompleteRes = await api("/api/signup/complete", {
+        method: "POST",
+        body: {
+          email: "fresh.pkg@example.com",
+          signupToken,
+          finalData: {
+            name: "Fresh Google Client",
+            phone: "0551234567",
+            companyName: "Fresh Co",
+            selectedPackage: "Startup & Individual",
+            notes: "Need landing page and branding",
+          },
+        },
+      });
+      expect(freshCompleteRes.status).toBe(200);
+      expect(freshCompleteRes.data.user.email).toBe("fresh.pkg@example.com");
+      expect(freshCompleteRes.data.project).toBeTruthy();
+      expect(freshCompleteRes.data.project.userId).toBe(freshCompleteRes.data.user.id);
+      expect(freshCompleteRes.data.invoice.projectId).toBe(freshCompleteRes.data.project.id);
+      expect(freshCompleteRes.data.invoice.amount).toBe("2500");
     });
   });
 });

@@ -12,6 +12,7 @@ export const AuthModal = ({
   onSignup,
   onGoogleLogin,
   isGoogleConfigured = true,
+  pendingPlan = null,
 }) => {
   const [isLoginView, setIsLoginView] = useState(true);
   const [email, setEmail] = useState("");
@@ -159,7 +160,9 @@ export const AuthModal = ({
                 {isLoginView ? "Welcome Back" : "Join AkaTech"}
               </h2>
               <p className="text-akatech-gold text-xs uppercase tracking-widest">
-                Access your premium dashboard
+                {pendingPlan
+                  ? `Continuing with ${pendingPlan.name}`
+                  : "Access your premium dashboard"}
               </p>
             </div>
 

@@ -2,7 +2,7 @@ import React from "react";
 import { AdminLayout } from "../components/admin/AdminLayout";
 import { ClientLayout } from "../components/client/ClientLayout";
 
-export const Dashboard = ({ user, onLogout, onUserUpdate }) => {
+export const Dashboard = ({ user, onLogout, onUserUpdate, initialTab }) => {
   const isStaff = [
     "admin",
     "super_admin",
@@ -21,6 +21,11 @@ export const Dashboard = ({ user, onLogout, onUserUpdate }) => {
   }
 
   return (
-    <ClientLayout user={user} onLogout={onLogout} onUserUpdate={onUserUpdate} />
+    <ClientLayout
+      user={user}
+      onLogout={onLogout}
+      onUserUpdate={onUserUpdate}
+      initialTab={initialTab}
+    />
   );
 };

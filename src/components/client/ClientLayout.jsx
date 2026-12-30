@@ -11,8 +11,14 @@ import { ClientSupport } from "./ClientSupport";
 import { ClientProfile } from "./ClientProfile";
 import { useSyncStatus } from "@components/ui/SyncStatusProvider";
 
-export const ClientLayout = ({ user, onLogout, onUserUpdate }) => {
-  const [activeTab, setActiveTab] = useState("dashboard");
+export const ClientLayout = ({ user, onLogout, onUserUpdate, initialTab }) => {
+  const [activeTab, setActiveTab] = useState(initialTab || "dashboard");
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);

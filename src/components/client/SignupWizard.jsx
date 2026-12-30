@@ -9,21 +9,64 @@ import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 
 const API_URL = "/api";
 
-const StepSignup = ({ onVerify, loading }) => {
+const StepSignup = ({ onVerify, loading, selectedPackage }) => {
   const [error, setError] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [authMode, setAuthMode] = useState("login"); // 'login' or 'signup'
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const online = useOnlineStatus();
+
+  const handlePasswordSubmit = async (e) => {
+    e.preventDefault();
+    const trimmedEmail = loginEmail.trim();
+    if (!trimmedEmail || !loginPassword) {
+      setError("Please enter both your email and password.");
+      return;
+    }
+    setError("");
+    try {
+      await onVerify("password", {
+        email: trimmedEmail,
+        password: loginPassword,
+        mode: "login",
+      });
+    } catch (err) {
+      setError(err.message || "Invalid email or password.");
+    }
+  };
 
   return (
     <div className="max-w-md mx-auto space-y-6">
+      {selectedPackage && (
+        <div className="p-4 rounded-xl bg-akatech-gold/10 border border-akatech-gold/30 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-akatech-gold">
+              Selected Package
+            </p>
+            <p className="text-sm font-bold text-gray-900 dark:text-white">
+              {selectedPackage.name}
+            </p>
+          </div>
+          {selectedPackage.price && (
+            <span className="text-sm font-bold text-akatech-gold whitespace-nowrap">
+              GH₵ {selectedPackage.price}
+            </span>
+          )}
+        </div>
+      )}
+
       <h2 className="text-2xl font-serif font-bold text-gray-900 dark:text-white mb-4 text-center">
         {authMode === "signup" ? "Create Account" : "Welcome Back"}
       </h2>
 
       <div className="flex bg-gray-100 dark:bg-white/5 p-1 rounded-lg mb-6">
         <button
-          onClick={() => setAuthMode("login")}
+          type="button"
+          onClick={() => {
+            setError("");
+            setAuthMode("login");
+          }}
           className={`flex-1 py-3 text-sm font-bold rounded-md transition-all min-h-[48px] ${
             authMode === "login"
               ? "bg-white dark:bg-akatech-card text-akatech-gold shadow-sm"
@@ -33,7 +76,11 @@ const StepSignup = ({ onVerify, loading }) => {
           Login
         </button>
         <button
-          onClick={() => setAuthMode("signup")}
+          type="button"
+          onClick={() => {
+            setError("");
+            setAuthMode("signup");
+          }}
           className={`flex-1 py-3 text-sm font-bold rounded-md transition-all min-h-[48px] ${
             authMode === "signup"
               ? "bg-white dark:bg-akatech-card text-akatech-gold shadow-sm"
@@ -46,8 +93,12 @@ const StepSignup = ({ onVerify, loading }) => {
 
       <p className="text-gray-500 text-sm mb-6 text-center">
         {authMode === "signup"
-          ? "Sign up with Google to verify your identity and get started."
-          : "Please sign in with Google to continue."}
+          ? selectedPackage
+            ? `Sign up with Google to verify your identity and continue with ${selectedPackage.name}.`
+            : "Sign up with Google to verify your identity and get started."
+          : selectedPackage
+          ? `Sign in to continue setting up ${selectedPackage.name}.`
+          : "Please sign in with Google or your email to continue."}
       </p>
 
       <div className="space-y-4">
@@ -103,7 +154,7 @@ const StepSignup = ({ onVerify, loading }) => {
         )}
 
         <div
-          className={`flex justify-center relative py-8 ${
+          className={`flex justify-center relative py-4 ${
             authMode === "signup" && !termsAccepted
               ? "opacity-50 pointer-events-none"
               : ""
@@ -133,6 +184,7 @@ const StepSignup = ({ onVerify, loading }) => {
                     <span>
                       Account already exists.{" "}
                       <button
+                        type="button"
                         onClick={() => setAuthMode("login")}
                         className="underline font-bold hover:text-red-800"
                       >
@@ -159,6 +211,66 @@ const StepSignup = ({ onVerify, loading }) => {
             width="250"
           />
         </div>
+
+        {authMode === "login" && (
+          <>
+            <div className="relative flex py-2 items-center">
+              <div className="flex-grow border-t border-gray-200 dark:border-white/10"></div>
+              <span className="flex-shrink mx-3 text-xs uppercase tracking-wider text-gray-400 font-bold">
+                Or sign in with email
+              </span>
+              <div className="flex-grow border-t border-gray-200 dark:border-white/10"></div>
+            </div>
+
+            <form onSubmit={handlePasswordSubmit} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="wizard-login-email"
+                  className="block text-xs font-bold uppercase text-gray-500 mb-1"
+                >
+                  Email Address
+                </label>
+                <input
+                  id="wizard-login-email"
+                  type="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="client@example.com"
+                  required
+                  className="w-full px-4 py-3 rounded-lg bg-white dark:bg-akatech-card border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="wizard-login-password"
+                  className="block text-xs font-bold uppercase text-gray-500 mb-1"
+                >
+                  Password
+                </label>
+                <input
+                  id="wizard-login-password"
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  className="w-full px-4 py-3 rounded-lg bg-white dark:bg-akatech-card border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white focus:ring-2 focus:ring-akatech-gold outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-akatech-gold text-white py-3.5 min-h-[48px] rounded-xl font-bold uppercase tracking-widest hover:bg-akatech-goldDark transition-colors disabled:opacity-60"
+              >
+                {loading
+                  ? "Signing in..."
+                  : selectedPackage
+                  ? "Sign In & Continue"
+                  : "Sign In"}
+              </button>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );
@@ -494,13 +606,24 @@ const StepConfirmation = ({
   );
 };
 
-export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
-  const [step, setStep] = useState(1);
+export const SignupWizard = ({
+  initialPlan,
+  currentUser = null,
+  onBack,
+  onComplete,
+}) => {
+  const [step, setStep] = useState(currentUser ? 2 : 1);
   const [selectedPackage, setSelectedPackage] = useState(initialPlan || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const { socket } = useSyncStatus();
   const [projectOptions, setProjectOptions] = useState(PROJECT_TYPES);
+
+  useEffect(() => {
+    if (initialPlan) {
+      setSelectedPackage((prev) => prev || initialPlan);
+    }
+  }, [initialPlan]);
 
   useEffect(() => {
     fetch(`${API_URL}/projects/options`)
@@ -536,34 +659,52 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
 
   // Form Data
   const [formData, setFormData] = useState({
-    email: "",
-    name: "",
-    phone: "",
-    companyName: "",
+    email: currentUser?.email || "",
+    name: currentUser?.name || "",
+    phone: currentUser?.phone || "",
+    companyName: currentUser?.company || "",
     notes: "",
   });
 
-  const [emailVerified, setEmailVerified] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(Boolean(currentUser));
   const [signupToken, setSignupToken] = useState(null);
   const [formErrors, setFormErrors] = useState({});
 
-  // Restore progress from local storage or API if email is entered
   useEffect(() => {
-    // Logic to restore could go here
-  }, []);
+    if (!currentUser) return;
+    setEmailVerified(true);
+    setFormData((prev) => ({
+      ...prev,
+      email: prev.email || currentUser.email || "",
+      name: prev.name || currentUser.name || "",
+      phone: prev.phone || currentUser.phone || "",
+      companyName: prev.companyName || currentUser.company || "",
+    }));
+    setStep((prevStep) => (prevStep === 1 ? 2 : prevStep));
+  }, [currentUser]);
 
   const handleEmailVerification = async (action, payload) => {
     setLoading(true);
     try {
       let endpoint;
-      if (action === "google") endpoint = "/signup/verify-google";
-      else return; // Should not happen
+      let requestBody = payload;
+      if (action === "google") {
+        endpoint = "/signup/verify-google";
+      } else if (action === "password") {
+        endpoint = "/login";
+        requestBody = {
+          username: payload.email,
+          password: payload.password,
+        };
+      } else {
+        return;
+      }
 
       const res = await fetch(`${API_URL}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify(payload),
+        body: JSON.stringify(requestBody),
       });
 
       let data;
@@ -578,39 +719,62 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
           data.details || data.error || data.message || "Verification failed"
         );
 
-      if (action === "google") {
-        setEmailVerified(true);
-        const verifiedSignupToken = data.signupToken || null;
-        if (verifiedSignupToken) setSignupToken(verifiedSignupToken);
-        if (data.email) {
-          setFormData((prev) => ({ ...prev, email: data.email }));
-        }
+      setEmailVerified(true);
+      const verifiedSignupToken = data.signupToken || data.token || null;
+      if (verifiedSignupToken) setSignupToken(verifiedSignupToken);
 
-        // If user signed in from Login mode, complete immediately and route to dashboard
-        if (payload?.mode === "login" && data.user) {
-          if (onComplete) {
-            onComplete(data.user);
-            return;
-          }
-        }
+      const resolvedUser = data.user || null;
+      const resolvedEmail = data.email || resolvedUser?.email || payload.email;
+      setFormData((prev) => ({
+        ...prev,
+        email: resolvedEmail || prev.email,
+        name: prev.name || resolvedUser?.name || "",
+        phone: prev.phone || resolvedUser?.phone || "",
+        companyName: prev.companyName || resolvedUser?.company || "",
+      }));
 
-        // Try to fetch existing progress
-        try {
-          const targetEmail = data.email || payload.email;
+      // Only exit straight to dashboard in login mode when no package was selected
+      const hasSelectedPackage = Boolean(selectedPackage || initialPlan);
+      if (payload?.mode === "login" && resolvedUser && !hasSelectedPackage) {
+        if (onComplete) {
+          onComplete(resolvedUser);
+          return;
+        }
+      }
+
+      // Try to fetch existing progress
+      try {
+        if (resolvedEmail) {
           const progressRes = await fetch(
-            `${API_URL}/signup/progress?email=${encodeURIComponent(targetEmail)}`,
+            `${API_URL}/signup/progress?email=${encodeURIComponent(
+              resolvedEmail
+            )}`,
             {
               credentials: "include",
               headers: verifiedSignupToken
                 ? { "x-signup-token": verifiedSignupToken }
                 : {},
-            },
+            }
           );
           if (progressRes.ok) {
             const progressData = await progressRes.json();
             if (progressData.data) {
-              setFormData((prev) => ({ ...prev, ...progressData.data }));
-              if (progressData.data.selectedPackage && projectOptions) {
+              setFormData((prev) => ({
+                ...progressData.data,
+                ...prev,
+                email: resolvedEmail || prev.email,
+                name: prev.name || progressData.data.name || "",
+                phone: prev.phone || progressData.data.phone || "",
+                companyName:
+                  prev.companyName || progressData.data.companyName || "",
+                notes: prev.notes || progressData.data.notes || "",
+              }));
+              if (
+                !selectedPackage &&
+                !initialPlan &&
+                progressData.data.selectedPackage &&
+                projectOptions
+              ) {
                 let pkg = null;
                 for (const cat of projectOptions) {
                   const found = cat.items.find(
@@ -630,11 +794,12 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
               }
             }
           }
-        } catch (e) {
-          console.error("Failed to load progress", e);
         }
-        setTimeout(() => setStep(2), 1000);
+      } catch (e) {
+        console.error("Failed to load progress", e);
       }
+
+      setStep(2);
     } catch (err) {
       console.error("Verification error:", err);
       throw err;
@@ -655,7 +820,10 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
         credentials: "include",
         body: JSON.stringify({
           email: formData.email,
-          data: { ...formData, selectedPackage: selectedPackage?.name },
+          data: {
+            ...formData,
+            selectedPackage: selectedPackage?.name || initialPlan?.name || null,
+          },
           signupToken,
         }),
       });
@@ -681,6 +849,8 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
     setLoading(true);
     setError(null);
     try {
+      const packageName =
+        selectedPackage?.name || initialPlan?.name || null;
       const res = await fetch(`${API_URL}/signup/complete`, {
         method: "POST",
         headers: {
@@ -690,14 +860,21 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
         credentials: "include",
         body: JSON.stringify({
           email: formData.email,
-          finalData: { ...formData, selectedPackage: selectedPackage?.name },
+          finalData: { ...formData, selectedPackage: packageName },
           signupToken,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Signup failed");
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (e) {
+        throw new Error(`Server returned non-JSON response (${res.status})`);
+      }
+      if (!res.ok) {
+        throw new Error(data.details || data.error || "Signup failed");
+      }
 
-      if (onComplete) onComplete(data.user);
+      if (onComplete) onComplete(data.user, data);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -741,12 +918,22 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
         </div>
 
         {/* Back Button */}
-        {step > 1 && (
+        {(step > 1 || onBack) && (
           <button
-            onClick={() => setStep((s) => s - 1)}
+            type="button"
+            onClick={() => {
+              if (step === 1 || (step === 2 && currentUser)) {
+                if (onBack) onBack();
+              } else {
+                setStep((s) => s - 1);
+              }
+            }}
             className="mb-6 flex items-center gap-2 text-gray-500 hover:text-akatech-gold transition-colors text-sm font-bold uppercase tracking-wider min-h-[48px] px-2"
           >
-            <span className="text-xl">←</span> Back
+            <span className="text-xl">←</span>{" "}
+            {step === 1 || (step === 2 && currentUser)
+              ? "Back to Packages"
+              : "Back"}
           </button>
         )}
 
@@ -763,6 +950,7 @@ export const SignupWizard = ({ initialPlan, onBack, onComplete }) => {
               <StepSignup
                 onVerify={handleEmailVerification}
                 loading={loading}
+                selectedPackage={selectedPackage}
               />
             )}
             {step === 2 && (

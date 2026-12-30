@@ -160,13 +160,48 @@ const scrollToSectionById = (sectionId) => {
   setTimeout(tryScroll, 60);
 };
 
+const PENDING_PLAN_KEY = "akatech_pending_plan";
+
+const readPendingPlan = () => {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_PLAN_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const savePendingPlan = (plan) => {
+  if (typeof window === "undefined") return;
+  try {
+    if (plan) {
+      window.sessionStorage.setItem(PENDING_PLAN_KEY, JSON.stringify(plan));
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
+const clearPendingPlan = () => {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PENDING_PLAN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const STAFF_ROLES = new Set(["admin", "super_admin", "project_manager", "finance"]);
+
 export default function App() {
   const initialRoute = resolveRouteFromLocation();
   const [view, setView] = useState(initialRoute.view);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [user, setUser] = useState(null);
   const [isLoadingUser, setIsLoadingUser] = useState(true);
-  const [selectedPlan, setSelectedPlan] = useState(null);
+  const [selectedPlan, setSelectedPlan] = useState(() => readPendingPlan());
+  const [clientInitialTab, setClientInitialTab] = useState("dashboard");
   const { mode, cycleTheme } = useTheme();
 
   const syncBrowserHistory = (nextView, hash = "") => {
@@ -233,8 +268,15 @@ export default function App() {
           setUser(data.user);
           if (oauthResult === "google_success") {
             setAuthModalOpen(false);
-            setView("dashboard");
-            syncBrowserHistory("dashboard");
+            const pending = readPendingPlan();
+            if (pending && !STAFF_ROLES.has(data.user.role)) {
+              setSelectedPlan(pending);
+              setView("plan-completion");
+              syncBrowserHistory("plan-completion");
+            } else {
+              setView("dashboard");
+              syncBrowserHistory("dashboard");
+            }
           }
         } else {
           setUser(null);
@@ -257,6 +299,20 @@ export default function App() {
     }
   }, [view, user, isLoadingUser]);
 
+  const routeAfterAuth = (loggedInUser) => {
+    const pending = selectedPlan || readPendingPlan();
+    if (pending && !STAFF_ROLES.has(loggedInUser?.role)) {
+      setSelectedPlan(pending);
+      setView("plan-completion");
+      syncBrowserHistory("plan-completion");
+      window.scrollTo(0, 0);
+      return;
+    }
+    setClientInitialTab("dashboard");
+    setView("dashboard");
+    syncBrowserHistory("dashboard");
+  };
+
   const handleLogin = (email, password) => {
     return fetch("/api/login", {
       method: "POST",
@@ -272,13 +328,9 @@ export default function App() {
         return res.json();
       })
       .then((data) => {
-        // Token is now in HTTP-only cookie
         setUser(data.user);
         setAuthModalOpen(false);
-        // Correctly route to dashboard for both admin and client
-        // The Dashboard component handles the inner routing based on role
-        setView("dashboard");
-        syncBrowserHistory("dashboard");
+        routeAfterAuth(data.user);
       });
   };
 
@@ -289,6 +341,9 @@ export default function App() {
   const handleLogout = () => {
     return fetch("/api/logout", { method: "POST", credentials: "include" })
       .then(() => {
+        clearPendingPlan();
+        setSelectedPlan(null);
+        setClientInitialTab("dashboard");
         setUser(null);
         setView("landing");
         syncBrowserHistory("landing");
@@ -297,6 +352,7 @@ export default function App() {
   };
 
   const handleSelectPlan = (plan) => {
+    savePendingPlan(plan);
     setSelectedPlan(plan);
     setView("plan-completion");
     syncBrowserHistory("plan-completion");
@@ -322,12 +378,19 @@ export default function App() {
       return;
     }
 
+    if (nextView !== "dashboard") {
+      setClientInitialTab("dashboard");
+    }
+
     setView(nextView);
     if (nextView !== "not-found") {
       syncBrowserHistory(nextView);
     }
     window.scrollTo(0, 0);
-    if (nextView !== "plan-completion") setSelectedPlan(null);
+    if (nextView !== "plan-completion") {
+      setSelectedPlan(null);
+      clearPendingPlan();
+    }
   };
 
   const handleGoogleLogin = (oauthResponse) => {
@@ -362,11 +425,9 @@ export default function App() {
         return res.json();
       })
       .then((data) => {
-        // Token is now in HTTP-only cookie
         setUser(data.user);
         setAuthModalOpen(false);
-        setView("dashboard");
-        syncBrowserHistory("dashboard");
+        routeAfterAuth(data.user);
         return data.user;
       });
   };
@@ -494,6 +555,7 @@ export default function App() {
                         user={user}
                         onLogout={handleLogout}
                         onUserUpdate={handleUserUpdate}
+                        initialTab={clientInitialTab}
                       />
                     )}
 
@@ -526,9 +588,20 @@ export default function App() {
                     {view === "plan-completion" && (
                       <PlanCompletion
                         plan={selectedPlan}
+                        currentUser={user}
                         onBack={() => handleNavigate("pricing")}
                         onNavigate={handleNavigate}
                         onUserUpdate={handleUserUpdate}
+                        onComplete={(completedUser) => {
+                          clearPendingPlan();
+                          setSelectedPlan(null);
+                          if (completedUser) {
+                            setUser(completedUser);
+                          }
+                          setClientInitialTab("billing");
+                          setView("dashboard");
+                          syncBrowserHistory("dashboard");
+                        }}
                       />
                     )}
 
@@ -576,6 +649,7 @@ export default function App() {
                       onLogin={handleLogin}
                       onGoogleLogin={handleGoogleLogin}
                       isGoogleConfigured={isGoogleConfigured}
+                      pendingPlan={selectedPlan || readPendingPlan()}
                     />
                   </Suspense>
                 )}

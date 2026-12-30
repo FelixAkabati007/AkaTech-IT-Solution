@@ -1824,13 +1824,29 @@ app.post("/api/signup/complete", async (req, res) => {
       }
     }
 
-    // Handle Package Selection -> Subscription & Invoice
+    // Handle Package Selection -> Project, Subscription & Invoice
+    let createdProject = null;
+    let createdSubscription = null;
+    let createdInvoice = null;
+
     if (finalData.selectedPackage) {
       const planName = finalData.selectedPackage;
       const resolvedPrice = await resolvePlanPrice(planName);
       const price = resolvedPrice > 0 ? resolvedPrice : 1000;
+      const cleanNotes = finalData.notes ? xss(finalData.notes) : "";
 
-      await dal.createSubscription({
+      createdProject = await dal.createProject({
+        userId: user.id,
+        name: xss(`${planName} Project`),
+        email: xss(user.email),
+        company: xss(user.company || finalData.companyName || ""),
+        plan: xss(planName),
+        notes: cleanNotes ? encrypt(cleanNotes) : "",
+        files: [],
+        status: "pending",
+      });
+
+      createdSubscription = await dal.createSubscription({
         userId: user.id,
         userName: user.name,
         userEmail: user.email,
@@ -1844,10 +1860,10 @@ app.post("/api/signup/complete", async (req, res) => {
       const referenceNumber = `INV-${Date.now()}-${Math.floor(
         Math.random() * 1000,
       )}`;
-      const newInvoice = await dal.createInvoice({
+      createdInvoice = await dal.createInvoice({
         userId: user.id,
         referenceNumber,
-        projectId: null,
+        projectId: createdProject?.id || null,
         amount: price.toString(),
         status: "Sent",
         dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
@@ -1869,12 +1885,18 @@ app.post("/api/signup/complete", async (req, res) => {
         readBy: [],
       });
 
-      io.emit("invoice_generated", newInvoice);
+      if (createdProject) {
+        io.emit("new_project", createdProject);
+      }
+      if (createdInvoice) {
+        io.emit("invoice_generated", createdInvoice);
+      }
     }
 
     await logAudit("SIGNUP_COMPLETED", user.id, {
       email: user.email,
       package: finalData.selectedPackage || null,
+      projectId: createdProject?.id || null,
     });
 
     const token = jwt.sign(
@@ -1885,7 +1907,13 @@ app.post("/api/signup/complete", async (req, res) => {
     setAuthCookie(res, token);
 
     const { passwordHash, ...safeUser } = user;
-    res.json({ token, user: { ...safeUser, hasPassword: !!passwordHash } });
+    res.json({
+      token,
+      user: { ...safeUser, hasPassword: !!passwordHash },
+      project: createdProject,
+      subscription: createdSubscription,
+      invoice: createdInvoice,
+    });
   } catch (error) {
     console.error("Signup Complete Error:", error);
     res.status(500).json({ error: "Failed to complete signup" });
